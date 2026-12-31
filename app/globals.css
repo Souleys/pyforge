@@ -12,6 +12,11 @@
   --color-gold: var(--gold);
   --color-danger: var(--danger);
   --color-success: var(--success);
+  --color-about-bg: var(--about-bg);
+  --color-about-fg: var(--about-fg);
+  --color-about-muted: var(--about-muted);
+  --color-about-line: var(--about-line);
+  --color-about-brand: var(--about-brand);
   --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
 }
@@ -194,6 +199,15 @@
   --ra-bg: #f0f0f0;
   --ra-fg: #0d0d0d;
   color-scheme: dark;
+}
+
+.about-theme {
+  --about-bg: #f6f9f9;
+  --about-fg: #0f1c1c;
+  --about-muted: #4a5d5d;
+  --about-line: #d6e4e4;
+  --about-brand: #60c0c0;
+  color-scheme: light;
 }
 
 html,
