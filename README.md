@@ -131,6 +131,12 @@ Curriculum content is plain data. Add a lesson to the appropriate `lib/curriculu
 every example, exercise, starter, solution and hidden test behaves correctly against real Python.
 Projects, bosses and side quests follow the same pattern in their files.
 
+## License
+
+PyForge is released under the MIT License. See [LICENSE](LICENSE). You can use, copy, modify,
+merge, publish, distribute, sublicense and sell copies of the project, as long as you keep the
+copyright notice and license text with it.
+
 ## Notes and limits
 
 - The browser runtime ships the Python standard library. Third-party packages such as NumPy or Pandas
