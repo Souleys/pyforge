@@ -1,4 +1,4 @@
-import { PYFORGE_AUTHOR, PYFORGE_HOST, PYFORGE_URL } from "./project";
+import { PYFORGE_AUTHOR, PYFORGE_HOST, PYFORGE_REPO_URL, PYFORGE_URL } from "./project";
 
 const details = [
   {
@@ -30,6 +30,20 @@ export function AboutDetails() {
             {PYFORGE_HOST}
             <span className="sr-only"> (opens in a new tab)</span>
           </a>
+        </DetailRow>
+        <DetailRow label="Good to know">
+          <p className="text-lg leading-relaxed text-pretty">
+            {"A database is not in place yet, so the hosted version won't reliably save your progress. If you'd like to host Pyforge locally, there are instructions on the "}
+            <a
+              href={PYFORGE_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium underline decoration-about-brand decoration-2 underline-offset-4 transition-colors hover:decoration-about-fg"
+            >
+              GitHub repo<span className="sr-only"> (opens in a new tab)</span>
+            </a>
+            .
+          </p>
         </DetailRow>
         <DetailRow label="Who made it" last>
           <p className="text-lg leading-relaxed">{PYFORGE_AUTHOR}</p>
