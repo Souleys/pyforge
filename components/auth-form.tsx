@@ -75,6 +75,9 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
             {error && (
               <div className="rounded-xl border border-danger/40 bg-danger/10 p-3 text-sm text-fg" role="alert">{error}</div>
             )}
+            {mode === "login" && (
+              <p className="text-right text-sm"><Link href="/forgot-password" className="link">Forgot password?</Link></p>
+            )}
             <button type="submit" className="btn-primary w-full py-2.5" disabled={busy}>
               {busy && <Loader2 size={16} className="animate-spin" />}
               {busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account and start learning"}

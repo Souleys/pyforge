@@ -11,6 +11,10 @@ export type UserRow = {
   name: string;
   password_hash: string;
   created_at: number;
+  portfolio_slug?: string;
+  portfolio_public?: number;
+  placement_level?: number;
+  onboarding_done?: number;
 };
 
 export function hashPassword(password: string): string {
