@@ -334,7 +334,7 @@ print("Long: " + ", ".join(long_words))`,
     flavour: "Two warehouses merged into one. No stock may be lost, and reorder flags must be right.",
     timeLimitMinutes: 22,
     xp: 280,
-    requires: ["l9-2"],
+    requires: ["l9-4"],
     challenge: {
       kind: "tests",
       prompt:
@@ -371,7 +371,7 @@ def reorder_list(stock, minimum):
     flavour: "A thousand logs, one question: which dates appear, and which is earliest?",
     timeLimitMinutes: 22,
     xp: 300,
-    requires: ["l10-2"],
+    requires: ["l10-6"],
     challenge: {
       kind: "tests",
       prompt:

@@ -13,6 +13,7 @@ import {
   LEVELS,
 } from "../lib/curriculum";
 import type { Exercise, TestCase } from "../lib/curriculum/types";
+import { recallForLesson } from "../lib/curriculum/recall";
 
 const failures: string[] = [];
 const notes: string[] = [];
@@ -113,6 +114,14 @@ async function main() {
     checkExercise(`${l.id} guided`, l.guided);
     checkExercise(`${l.id} independent`, l.independent);
     checkExercise(`${l.id} easier`, l.remediation.easier, false);
+    const recall = recallForLesson(l.id);
+    if (!recall) failures.push(`${l.id}: missing recall task`);
+    else {
+      checkExercise(`${l.id} recall`, recall.coding, false);
+      if (!recall.blanks.length || recall.blanks.some((b) => !b.accepted.length || !b.code.includes("____"))) {
+        failures.push(`${l.id}: recall blank is incomplete`);
+      }
+    }
   }
   for (const b of BOSSES) checkExercise(`${b.id} challenge`, b.challenge);
   for (const s of SIDE_QUESTS) checkExercise(`${s.id} challenge`, s.challenge);
