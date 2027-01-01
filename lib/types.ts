@@ -13,6 +13,7 @@ export type PreferencesView = {
   readAloudVoice: string;
   /** Read-aloud speed, 0.5 to 2 (default 1). */
   readAloudRate: number;
+  streakFreezes: number;
 };
 
 export type LessonStepState = {
@@ -178,7 +179,18 @@ export type StateView = {
   interviews: { id: string; role: string; score: number; completedAt: number | null }[];
   hasReport: boolean;
   lastReportAt: number | null;
-  practiceQuestions?: undefined;
+  catalog: {
+    lessons: { id: string; level: number; order: number; title: string; tagline: string; minutes: number; xp: number; concepts: string[]; prerequisites: string[] }[];
+    projects: { id: string; level: number; title: string; tagline: string; kind: "level" | "capstone"; hours: number; xp: number; difficulty: number; skills: string[]; requires: string[]; milestoneCount: number; requirementCount: number }[];
+    bosses: { id: string; level: number; title: string; description: string; timeLimitMinutes: number; flavour: string; xp: number; quizCount: number; passPercent: number; requires: string[] }[];
+    sides: { id: string; title: string; tagline: string; kind: "debug" | "scenario"; difficulty: number; xp: number; relatedLesson: string }[];
+  };
+  dueMistakes: { id: string; lessonId: string; kind: string; itemId: string; prompt: string; dueAt: number }[];
+  streakFreezes: number;
+  portfolioSlug: string;
+  portfolioPublic: boolean;
+  placementLevel: number;
+  onboardingDone: boolean;
 };
 
 export type EventResult = {
@@ -190,4 +202,5 @@ export type EventResult = {
   lessonCompleted?: boolean;
   mastery?: number;
   passed?: boolean;
+  grade?: Record<string, unknown>;
 };

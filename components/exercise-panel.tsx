@@ -2,20 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, XCircle, Play, Lightbulb, Eye, RotateCcw, ShieldAlert } from "lucide-react";
-import type { Exercise } from "@/lib/curriculum/types";
-import { getRunner, type RunResult, type TestCaseIn } from "@/lib/runner";
+import type { PublicExercise } from "@/lib/public-content";
+import { getRunner, type RunResult } from "@/lib/runner";
 import { useApp } from "./app-context";
 import { RichText, Spinner } from "./ui";
 import CodeEditor from "./code-editor";
 
 export type SubmitPayload = {
-  passed: boolean;
   hintsUsed: number;
   solutionViewed: boolean;
   code: string;
   durationSec: number;
-  passedTests: number;
-  totalTests: number;
 };
 
 export type SubmitOutcome = {
@@ -24,13 +21,15 @@ export type SubmitOutcome = {
   xpAwarded?: number;
   lessonCompleted?: boolean;
   mastery?: number;
+  grade?: Record<string, unknown>;
 };
 
 type Stored = { code: string; stdin: string; hintsUsed: number; solutionViewed: boolean };
 
 type Props = {
   storageKey: string;
-  exercise: Exercise;
+  exercise: PublicExercise;
+  solutionTarget?: { scope: string; lessonId?: string; kind?: string; sideId?: string; bossId?: string; projectId?: string };
   title?: string;
   submit?: (payload: SubmitPayload) => Promise<SubmitOutcome | null | undefined>;
   tutorKey: { lessonId?: string | null; exerciseKind?: "guided" | "independent" | "easier" | null; sideId?: string | null; bossId?: string | null; title?: string };
@@ -57,23 +56,14 @@ function loadStored(key: string): Stored | null {
   }
 }
 
-function testsFor(exercise: Exercise): TestCaseIn[] {
-  return exercise.tests.map((t, i) => ({
-    name: t.name || `Check ${i + 1}`,
-    input: t.input,
-    expectedOutput: t.expectedOutput,
-    code: t.code,
-    hidden: Boolean(t.hidden),
-  }));
-}
-
-export default function ExercisePanel({ storageKey, exercise, title, submit, tutorKey, initialHintsUsed = 0, initialSolutionViewed = false, onPassed, extraCheck }: Props) {
+export default function ExercisePanel({ storageKey, exercise, title, submit, tutorKey, initialHintsUsed = 0, initialSolutionViewed = false, onPassed, extraCheck, solutionTarget }: Props) {
   const { tutor } = useApp();
   const [code, setCode] = useState(exercise.starter);
   const [stdin, setStdin] = useState(exercise.sampleInput ?? "");
   const [hintsUsed, setHintsUsed] = useState(initialHintsUsed);
   const [solutionViewed, setSolutionViewed] = useState(initialSolutionViewed);
   const [showSolution, setShowSolution] = useState(false);
+  const [solution, setSolution] = useState<string | null>(null);
   const [result, setResult] = useState<RunResult | null>(null);
   const [checkResult, setCheckResult] = useState<RunResult | null>(null);
   const [running, setRunning] = useState(false);
@@ -153,19 +143,52 @@ export default function ExercisePanel({ storageKey, exercise, title, submit, tut
     }
     setChecking(true);
     setFeedback(null);
-    const r = await getRunner().run(code, "tests", testsFor(exercise));
-    setCheckResult(r);
-    const passed = Boolean(r.ok) && r.results.length > 0 && r.results.every((t) => t.passed);
     const durationSec = Math.min(900, Math.round((Date.now() - startedAt.current) / 1000));
     const payload: SubmitPayload = {
-      passed,
       hintsUsed,
       solutionViewed,
       code,
       durationSec,
-      passedTests: r.results.filter((t) => t.passed).length,
-      totalTests: r.results.length || exercise.tests.length,
     };
+    let passed = false;
+    let r: RunResult | null = null;
+    if (submit) {
+      try {
+        const outcome = await submit(payload);
+        const grade = (outcome as { grade?: { results?: RunResult["results"]; fatal?: string | null; error?: RunResult["error"] } } | null)?.grade;
+        passed = Boolean(outcome?.passed);
+        r = {
+          ok: passed,
+          stdout: "",
+          error: grade?.error ?? null,
+          results: grade?.results ?? [],
+          ms: 0,
+          fatal: grade?.fatal ?? undefined,
+        };
+        setCheckResult(r);
+        extraCheck?.({ passed, code, hintsUsed, solutionViewed });
+        if (outcome) {
+          if (outcome.message) setFeedback({ text: outcome.message, kind: passed ? (outcome.xpAwarded ? "xp" : "ok") : "fail" });
+          if (passed) onPassed?.(outcome);
+        }
+      } catch {
+        setFeedback({ text: "Your code could not be graded. Check your connection and press Check again.", kind: "warn" });
+      }
+      setChecking(false);
+      return;
+    }
+    r = await getRunner().run(
+      code,
+      "tests",
+      exercise.tests.map((t, i) => ({
+        name: t.name || `Check ${i + 1}`,
+        input: t.input,
+        expectedOutput: t.expectedOutput,
+        hidden: false,
+      }))
+    );
+    setCheckResult(r);
+    passed = Boolean(r.ok) && r.results.length > 0 && r.results.every((t) => t.passed);
     extraCheck?.({ passed, code, hintsUsed, solutionViewed });
     if (passed) {
       setFeedback({ text: "All checks passed!", kind: "ok" });
@@ -176,19 +199,7 @@ export default function ExercisePanel({ storageKey, exercise, title, submit, tut
     } else {
       setFeedback({ text: "Not all checks passed yet. Read the feedback for each check, change one thing, and try again.", kind: "fail" });
     }
-    if (submit) {
-      try {
-        const outcome = await submit(payload);
-        if (outcome) {
-          if (outcome.message) setFeedback({ text: outcome.message, kind: passed ? (outcome.xpAwarded ? "xp" : "ok") : "fail" });
-          if (passed) onPassed?.(outcome);
-        }
-      } catch {
-        setFeedback({ text: "Your code result was computed, but saving it failed. Check your connection and press Check again.", kind: "warn" });
-      }
-    } else if (passed) {
-      onPassed?.(null);
-    }
+    if (passed) onPassed?.(null);
     setChecking(false);
   }, [checking, code, exercise, extraCheck, hintsUsed, onPassed, solutionViewed, submit]);
 
@@ -200,8 +211,8 @@ export default function ExercisePanel({ storageKey, exercise, title, submit, tut
     setFeedback(null);
   };
 
-  const total = exercise.tests.length;
-  const hiddenCount = exercise.tests.filter((t) => t.hidden).length;
+  const total = exercise.checkCount;
+  const hiddenCount = exercise.hiddenCount;
   const allHintsShown = hintsUsed >= exercise.hints.length;
 
   return (
@@ -222,7 +233,7 @@ export default function ExercisePanel({ storageKey, exercise, title, submit, tut
         <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted">
           <span className="chip">{total} check{total === 1 ? "" : "s"}</span>
           {hiddenCount > 0 && <span className="chip">{hiddenCount} hidden check{hiddenCount === 1 ? "" : "s"}</span>}
-          <span className="chip">Basics demonstrated: {exercise.tests.filter((t) => !t.hidden).length}</span>
+          <span className="chip">Basics demonstrated: {exercise.tests.length}</span>
         </div>
       </div>
 
@@ -354,9 +365,18 @@ export default function ExercisePanel({ storageKey, exercise, title, submit, tut
             {!solutionViewed && (
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   setSolutionViewed(true);
                   setShowSolution(true);
+                  if (!solution && solutionTarget) {
+                    const res = await fetch("/api/content/solution", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ target: solutionTarget }),
+                    });
+                    const data = await res.json().catch(() => ({}));
+                    if (res.ok && typeof data.solution === "string") setSolution(data.solution);
+                  }
                 }}
                 className="btn-ghost text-xs"
                 title="Viewing the solution lowers the XP for this exercise"
@@ -385,9 +405,9 @@ export default function ExercisePanel({ storageKey, exercise, title, submit, tut
             <div className="text-xs text-muted">
               Worked solution{solutionViewed && !checkResult?.ok ? " — using it lowers XP for this exercise" : ""}. Read each line and the reason it works, then try again without it.
             </div>
-            <CodeEditor value={exercise.solution} onChange={() => {}} readOnly minHeight="120px" ariaLabel="Worked solution" />
+            <CodeEditor value={solution ?? "Loading the worked solution…"} onChange={() => {}} readOnly minHeight="120px" ariaLabel="Worked solution" />
             <div className="flex flex-wrap gap-2">
-              <button type="button" onClick={() => setCode(exercise.solution)} className="btn-soft text-xs">
+              <button type="button" onClick={() => solution && setCode(solution)} className="btn-soft text-xs">
                 Load solution into editor
               </button>
               <button type="button" onClick={() => setShowSolution(false)} className="btn-ghost text-xs">

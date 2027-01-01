@@ -66,7 +66,7 @@ check("login works again", login.status === 200 && cookie.startsWith("pyforge_se
 // Initial state
 let s = (await req("GET", "/api/state")).data;
 check("fresh state: 0 XP", s.xp === 0, `xp=${s.xp}`);
-check("fresh state: 39 lessons", s.totalLessons === 39 && Object.keys(s.lessons).length === 39, `total=${s.totalLessons}`);
+check("fresh state: lessons include the original course", s.totalLessons >= 39 && Object.keys(s.lessons).length === s.totalLessons, `total=${s.totalLessons}`);
 check("l1-1 unlocked, l1-2 locked", s.lessons["l1-1"].unlocked === true && s.lessons["l1-2"].unlocked === false);
 check("quests generated (3 daily + 2 weekly + 8 side)", s.quests.filter((q) => q.kind === "daily").length === 3 && s.quests.filter((q) => q.kind === "weekly").length === 2 && s.quests.filter((q) => q.kind === "side").length === 8);
 check("achievements list has 26", s.achievements.length === 26);
@@ -86,17 +86,17 @@ const e2 = await req("POST", "/api/lessons/l1-1/events", { type: "example_viewed
 check("example_viewed awards 5 XP", e2.data.result?.xpAwarded === 5, JSON.stringify(e2.data.result));
 const e2b = await req("POST", "/api/lessons/l1-1/events", { type: "example_viewed", index: 0 });
 check("repeat example_viewed awards 0 XP", e2b.data.result?.xpAwarded === 0);
-const g1 = await req("POST", "/api/lessons/l1-1/events", { type: "guided_result", passed: true, hintsUsed: 1, solutionViewed: false, code: "x", durationSec: 30, passedTests: 3, totalTests: 3 });
+const g1 = await req("POST", "/api/lessons/l1-1/events", { type: "guided_result", hintsUsed: 1, solutionViewed: false, code: "print(\"Hello!\")\nprint(\"Welcome to Python.\")\nprint(\"Let's build something.\")", durationSec: 30 });
 check("guided solved with 1 hint awards 12 XP", g1.data.result?.xpAwarded === 12 && g1.data.result?.passed === true, JSON.stringify(g1.data.result));
-const iFail = await req("POST", "/api/lessons/l1-1/events", { type: "independent_result", passed: false, hintsUsed: 0, solutionViewed: false, code: "x", durationSec: 20, passedTests: 1, totalTests: 3 });
+const iFail = await req("POST", "/api/lessons/l1-1/events", { type: "independent_result", hintsUsed: 0, solutionViewed: false, code: "print('nope')", durationSec: 20 });
 check("failed independent attempt earns 0 XP", iFail.data.result?.xpAwarded === 0 && iFail.data.result?.passed === false);
-const i1 = await req("POST", "/api/lessons/l1-1/events", { type: "independent_result", passed: true, hintsUsed: 0, solutionViewed: false, code: "x", durationSec: 40, passedTests: 3, totalTests: 3 });
+const i1 = await req("POST", "/api/lessons/l1-1/events", { type: "independent_result", hintsUsed: 0, solutionViewed: false, code: "print(\"****************\")\nprint(\"Happy Birthday!\")\nprint(\"From: Your Python Tutor\")\nprint(\"****************\")", durationSec: 40 });
 check("independent solved with no hints awards 35 XP", i1.data.result?.xpAwarded === 35, JSON.stringify(i1.data.result));
 check("lesson not complete before quiz", i1.data.result?.lessonCompleted === false);
-const qFail = await req("POST", "/api/lessons/l1-1/events", { type: "quiz_result", score: 1, total: s.lessons["l1-1"] ? 3 : 3, answers: [] });
+const qFail = await req("POST", "/api/lessons/l1-1/events", { type: "quiz_result", answers: { q1: "0", q2: "0", q3: "0" } });
 check("low quiz score earns no XP", qFail.data.result?.passed === false && qFail.data.result?.xpAwarded === 0, JSON.stringify(qFail.data.result));
 const quizCount = 5;
-const qPass = await req("POST", "/api/lessons/l1-1/events", { type: "quiz_result", score: 5, total: quizCount, answers: [] });
+const qPass = await req("POST", "/api/lessons/l1-1/events", { type: "quiz_result", answers: { q1: "1", q2: "2", q3: "1" } });
 check("passing quiz completes lesson and awards XP", qPass.data.result?.passed === true && qPass.data.result?.lessonCompleted === true && qPass.data.result?.xpAwarded > 20, JSON.stringify(qPass.data.result));
 s = qPass.data.state;
 const lessonXp = s.lessons["l1-1"].mastery;
@@ -111,7 +111,7 @@ check("rank updated", s.rank.index >= 1 && s.rank.name.length > 0);
 check("streak active today", s.streak === 1 && s.activeToday === true, `streak=${s.streak}`);
 
 // Revisit earns 5 XP up to twice
-const rev1 = await req("POST", "/api/lessons/l1-1/events", { type: "independent_result", passed: true, hintsUsed: 0, solutionViewed: false, code: "x", durationSec: 10, passedTests: 3, totalTests: 3 });
+const rev1 = await req("POST", "/api/lessons/l1-1/events", { type: "independent_result", hintsUsed: 0, solutionViewed: false, code: "print(\"****************\")\nprint(\"Happy Birthday!\")\nprint(\"From: Your Python Tutor\")\nprint(\"****************\")", durationSec: 10 });
 check("revisit solve awards 5 XP", rev1.data.result?.xpAwarded === 5, JSON.stringify(rev1.data.result));
 
 // Tutor (offline mode)
@@ -127,7 +127,7 @@ const tHist = await req("GET", "/api/tutor?lessonId=l1-1");
 check("tutor history saved", Array.isArray(tHist.data.history) && tHist.data.history.length >= 4 && tHist.data.configured === false);
 
 // Boss locked
-const bossLocked = await req("POST", "/api/bosses/boss-1", { quizScore: 5, quizTotal: 5, challengePassed: true });
+const bossLocked = await req("POST", "/api/bosses/boss-1", { answers: {}, code: "print(1)" });
 check("boss rejected while level incomplete", bossLocked.status === 400, JSON.stringify(bossLocked.data).slice(0, 160));
 
 // Project locked
@@ -135,7 +135,7 @@ const projLocked = await req("POST", "/api/projects/p-calculator", { action: "to
 check("project rejected while lessons incomplete", projLocked.status === 400 && /Finish these lessons first/.test(String(projLocked.data.error)), JSON.stringify(projLocked.data));
 
 // Side quest flow + claim
-const side = await req("POST", "/api/side/sq-debug-types", { passed: true, hintsUsed: 1, solutionViewed: false, code: "x", durationSec: 50, passedTests: 3, totalTests: 3 });
+const side = await req("POST", "/api/side/sq-debug-types", { hintsUsed: 1, solutionViewed: false, code: "quantity = int(input())\nprice = 4.50\ntotal = price * quantity\nprint(f\"Total: {total:.2f}\")", durationSec: 50 });
 check("side quest submission accepted", side.status === 200 && side.data.result?.passed === true, JSON.stringify(side.data).slice(0, 200));
 s = side.data.state;
 const sideQuest = s.quests.find((q) => q.kind === "side" && q.meta?.sideId === "sq-debug-types");

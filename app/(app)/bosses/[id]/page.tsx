@@ -6,9 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, Lock, Swords, Timer, Trophy, RotateCcw, ArrowRight, CheckCircle2 } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { PageLoader, Pill, ProgressBar, RichText } from "@/components/ui";
-import { BOSS_MAP, LESSON_MAP, lessonsOfLevel } from "@/lib/curriculum";
-import type { QuizQuestion } from "@/lib/curriculum/types";
 import Quiz, { type QuizOutcome } from "@/components/quiz";
+import type { PublicExercise, PublicQuizQuestion } from "@/lib/public-content";
 import ExercisePanel, { type SubmitOutcome, type SubmitPayload } from "@/components/exercise-panel";
 import { scrollPageToTop } from "@/lib/scroll";
 
@@ -17,43 +16,54 @@ type Phase = "intro" | "active" | "done";
 export default function BossPage() {
   const params = useParams<{ id: string }>();
   const bossId = String(params.id ?? "");
-  const boss = BOSS_MAP[bossId];
   const { state, post, toast } = useApp();
+  const [boss, setBoss] = useState<{
+    id: string;
+    level: number;
+    title: string;
+    description: string;
+    timeLimitMinutes: number;
+    flavour: string;
+    xp: number;
+    passPercent: number;
+    requires: string[];
+    quiz: PublicQuizQuestion[];
+    challenge: PublicExercise;
+  } | null>(null);
 
   const [phase, setPhase] = useState<Phase>("intro");
   const [stage, setStage] = useState<"quiz" | "challenge">("quiz");
-  const [quizResult, setQuizResult] = useState<{ score: number; total: number; answers: string[] } | null>(null);
+  const [quizResult, setQuizResult] = useState<{ score: number; total: number; answers: Record<string, string> } | null>(null);
   const [challengePassed, setChallengePassed] = useState(false);
-  const [timeLeft, setTimeLeft] = useState((boss?.timeLimitMinutes ?? 15) * 60);
+  const [challengeCode, setChallengeCode] = useState("");
+  const [timeLeft, setTimeLeft] = useState(15 * 60);
   const [outcome, setOutcome] = useState<{ passed: boolean; message: string; xp: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [runKey, setRunKey] = useState(0);
   const submittedRef = useRef(false);
+  const questions = boss?.quiz ?? [];
 
-  const questions: QuizQuestion[] = useMemo(() => {
-    if (!boss) return [];
-    const pool: QuizQuestion[] = lessonsOfLevel(boss.level).flatMap((l) => l.quiz.map((q) => ({ ...q, id: `${l.id}:${q.id}` })));
-    const n = Math.min(boss.quizCount, pool.length);
-    const out: QuizQuestion[] = [];
-    const step = pool.length / Math.max(1, n);
-    for (let i = 0; i < n; i++) {
-      const q = pool[Math.floor(i * step)];
-      if (q && !out.includes(q)) out.push(q);
-    }
-    return out;
-  }, [boss]);
+  useEffect(() => {
+    fetch(`/api/content/boss/${encodeURIComponent(bossId)}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (data.boss) {
+          setBoss(data.boss);
+          setTimeLeft((data.boss.timeLimitMinutes ?? 15) * 60);
+        }
+      })
+      .catch(() => setBoss(null));
+  }, [bossId]);
 
   const submitAttempt = useCallback(
-    async (auto: boolean, latestQuiz?: { score: number; total: number; answers: string[] } | null) => {
+    async (auto: boolean, latestQuiz?: { score: number; total: number; answers: Record<string, string> } | null) => {
       if (!boss || submittedRef.current) return;
       submittedRef.current = true;
       setSubmitting(true);
       const q = latestQuiz ?? quizResult;
       const r = await post(`/api/bosses/${boss.id}`, {
-        quizScore: q?.score ?? 0,
-        quizTotal: q?.total ?? questions.length,
-        challengePassed,
-        answers: q?.answers ?? [],
+        answers: q?.answers ?? {},
+        code: challengeCode,
       });
       setSubmitting(false);
       const res = r.data?.result as { passed?: boolean; message?: string; xp?: number } | undefined;
@@ -69,7 +79,7 @@ export default function BossPage() {
       if (passed) toast(res?.message ?? "Boss defeated!", "xp");
       if (auto && !passed) toast("Time is up — attempt submitted.", "info");
     },
-    [boss, challengePassed, post, questions.length, quizResult, toast]
+    [boss, challengeCode, post, quizResult, toast]
   );
 
   // Countdown while the attempt is active.
@@ -93,7 +103,7 @@ export default function BossPage() {
     }
   }, [phase, timeLeft, submitAttempt]);
 
-  if (!state) return <PageLoader />;
+  if (!state || !boss) return <PageLoader />;
   if (!boss) {
     return (
       <div className="card p-8 text-center">
@@ -131,7 +141,7 @@ export default function BossPage() {
           <div className="mt-4 space-y-2">
             {missing.map((m) => (
               <Link key={m} href={`/learn/${m}`} className="btn-soft mx-auto flex w-full max-w-sm justify-between text-sm">
-                <span>{LESSON_MAP[m]?.title ?? m}</span>
+                <span>{state.catalog.lessons.find((l) => l.id === m)?.title ?? m}</span>
                 <ArrowRight size={15} />
               </Link>
             ))}
@@ -164,7 +174,7 @@ export default function BossPage() {
         <p className="mt-2 text-sm text-muted">{boss.description}</p>
         <p className="mt-1 text-xs italic text-muted">{boss.flavour}</p>
         <div className="mt-3 flex flex-wrap gap-2 text-xs">
-          <Pill tone="muted">{boss.quizCount} mixed questions · need {boss.passPercent}%</Pill>
+          <Pill tone="muted">{boss.quiz.length} mixed questions · need {boss.passPercent}%</Pill>
           <Pill tone="muted">+ 1 coding challenge</Pill>
           <Pill tone="gold">+{boss.xp} XP</Pill>
           <Pill tone="muted">{boss.timeLimitMinutes} minute limit</Pill>
@@ -208,12 +218,19 @@ export default function BossPage() {
                 title={`${boss.title} — mixed quiz`}
                 submitLabel="Submit quiz and continue"
                 allowRetry={false}
-                onSubmit={async (answers, score, total): Promise<QuizOutcome> => {
-                  const latest = { score, total, answers };
-                  setQuizResult(latest);
+                onSubmit={async (answers): Promise<QuizOutcome> => {
+                  const graded = await fetch("/api/grade-quiz", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ bossId: boss.id, answers }),
+                  });
+                  const data = await graded.json().catch(() => ({}));
+                  const score = Number(data.grade?.score ?? 0);
+                  const total = Number(data.grade?.total ?? questions.length);
+                  setQuizResult({ score, total, answers });
                   setStage("challenge");
                   scrollPageToTop();
-                  return { message: "Quiz recorded. Continue to the coding challenge.", passed: score / total >= boss.passPercent / 100 };
+                  return { message: "Quiz graded. Continue to the coding challenge.", passed: score / Math.max(1, total) >= boss.passPercent / 100, grade: data.grade };
                 }}
               />
             </div>
@@ -225,12 +242,23 @@ export default function BossPage() {
                 key={`boss-challenge-${boss.id}-${runKey}`}
                 storageKey={`pf:boss:${boss.id}`}
                 exercise={boss.challenge}
+                solutionTarget={{ scope: "boss", bossId: boss.id }}
                 title="Boss coding challenge"
                 tutorKey={{ bossId: boss.id, title: `${boss.title} challenge` }}
                 submit={async (payload: SubmitPayload): Promise<SubmitOutcome> => {
-                  setChallengePassed(payload.passed);
+                  setChallengeCode(payload.code);
+                  const graded = await fetch("/api/grade", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ target: { scope: "boss", bossId: boss.id }, code: payload.code, official: true }),
+                  });
+                  const data = await graded.json().catch(() => ({}));
+                  const passed = Boolean(data.ok);
+                  setChallengePassed(passed);
                   return {
-                    message: payload.passed
+                    passed,
+                    grade: data,
+                    message: passed
                       ? "Coding challenge passed! Now submit your boss attempt below."
                       : "Not solved yet — keep working. Your quiz result is saved for this attempt.",
                   };

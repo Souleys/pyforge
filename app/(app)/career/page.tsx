@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Briefcase, FileCheck2, Mic, Play, Award, TrendingUp, ArrowRight, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { PageLoader, Pill, ProgressBar, RichText, timeAgo } from "@/components/ui";
-import { INTERVIEW_ROLES, lessonsOfLevel } from "@/lib/curriculum";
+import { INTERVIEW_ROLES } from "@/lib/curriculum/interviews";
 
 export default function CareerPage() {
   const { state, post, toast } = useApp();
@@ -59,7 +59,7 @@ export default function CareerPage() {
     toast("Career-readiness report generated and saved.", "success");
   };
 
-  const level12 = lessonsOfLevel(12);
+  const level12 = state?.catalog.lessons.filter((l) => l.level === 12) ?? [];
 
   return (
     <div className="space-y-6">

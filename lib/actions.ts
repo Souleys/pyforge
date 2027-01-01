@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { dbAll, dbGet, dbInsert, dbUpsert, eq, nowMs, parseJson } from "./db";
-import { BOSS_MAP, LESSON_MAP, PROJECT_MAP, SIDE_MAP } from "./curriculum";
+import { BOSS_MAP, LESSON_MAP, PROJECT_MAP, SIDE_MAP, lessonsOfLevel } from "./curriculum";
 import { applyXp } from "./xp";
 import { evaluateAchievements } from "./achievements";
 import { computeCareer } from "./career";
+import { gradePython, publicTestResults } from "./grade-python";
+import { gradeQuiz } from "./grade-quiz";
 
 type Row = Record<string, unknown>;
 
@@ -14,6 +16,7 @@ export type ActionResult = {
   newAchievements: string[];
   message?: string;
   completed?: boolean;
+  grade?: Record<string, unknown>;
 };
 
 function fail(error: string): ActionResult {
@@ -148,17 +151,41 @@ export async function submitBoss(
   if (missing.length > 0) {
     return fail(`Complete all lessons in this level first: ${missing.map((m) => LESSON_MAP[m]?.title ?? m).join(", ")}.`);
   }
-  const total = Math.max(1, Math.floor(Number(body.quizTotal) || 1));
-  const score = Math.max(0, Math.min(total, Math.floor(Number(body.quizScore) || 0)));
+  const pool = lessonsOfLevel(boss.level).flatMap((l) => l.quiz.map((q) => ({ ...q, id: `${l.id}:${q.id}` })));
+  const n = Math.min(boss.quizCount, pool.length);
+  const questions: typeof pool = [];
+  const step = pool.length / Math.max(1, n);
+  for (let i = 0; i < n; i++) {
+    const q = pool[Math.floor(i * step)];
+    if (q && !questions.includes(q)) questions.push(q);
+  }
+  const answerMap =
+    body.answers && typeof body.answers === "object" && !Array.isArray(body.answers)
+      ? (body.answers as Record<string, string>)
+      : Array.isArray(body.answers)
+        ? Object.fromEntries(questions.map((q, i) => [q.id, String((body.answers as unknown[])[i] ?? "")]))
+        : {};
+  const gradedQuiz = gradeQuiz(questions, answerMap);
+  const total = Math.max(1, gradedQuiz.total);
+  const score = gradedQuiz.score;
   const pct = Math.round((score / total) * 100);
-  const challengePassed = Boolean(body.challengePassed);
+  const gradedChallenge = await gradePython(String(body.code ?? ""), boss.challenge.tests);
+  const challengePassed = Boolean(gradedChallenge.ok) && gradedChallenge.results.every((r) => r.passed);
   const passed = challengePassed && pct >= boss.passPercent;
   await dbInsert("boss_attempts", {
     user_id: userId,
     boss_id: bossId,
     score: pct,
     passed: passed ? 1 : 0,
-    detail_json: JSON.stringify({ quizScore: score, quizTotal: total, quizPct: pct, challengePassed, answers: body.answers ?? [] }).slice(0, 20000),
+    detail_json: JSON.stringify({
+      quizScore: score,
+      quizTotal: total,
+      quizPct: pct,
+      challengePassed,
+      answers: answerMap,
+      quizItems: gradedQuiz.items,
+      challenge: publicTestResults(gradedChallenge.results),
+    }).slice(0, 20000),
     created_at: nowMs(),
   });
   let xp = 0;
@@ -179,6 +206,11 @@ export async function submitBoss(
       : !challengePassed && pct >= boss.passPercent
         ? "Quiz passed, but the coding challenge is not solved yet. Fix the challenge and try again."
         : `Quiz ${pct}% (need ${boss.passPercent}%)${challengePassed ? "" : " and the coding challenge"}. Review the lesson notes and retry — every attempt teaches you something.`,
+    grade: {
+      quizItems: gradedQuiz.items,
+      challenge: publicTestResults(gradedChallenge.results),
+      challengePassed,
+    },
   };
 }
 
@@ -187,7 +219,8 @@ export async function submitBoss(
 export async function recordSideResult(userId: string, sideId: string, body: Record<string, unknown>): Promise<ActionResult & { passed?: boolean }> {
   const side = SIDE_MAP[sideId];
   if (!side) return fail("Side quest not found.");
-  const passed = Boolean(body.passed);
+  const graded = await gradePython(String(body.code ?? ""), side.challenge.tests);
+  const passed = Boolean(graded.ok) && graded.results.length > 0 && graded.results.every((r) => r.passed);
   const hints = Math.max(0, Math.floor(Number(body.hintsUsed) || 0));
   const sol = Boolean(body.solutionViewed);
   await dbInsert("exercise_attempts", {
@@ -200,8 +233,8 @@ export async function recordSideResult(userId: string, sideId: string, body: Rec
     hints_used: hints,
     solution_viewed: sol ? 1 : 0,
     duration: Math.max(0, Math.min(900, Math.floor(Number(body.durationSec) || 0))),
-    passed_tests: Math.max(0, Math.floor(Number(body.passedTests) || 0)),
-    total_tests: Math.max(0, Math.floor(Number(body.totalTests) || 0)),
+    passed_tests: graded.results.filter((r) => r.passed).length,
+    total_tests: graded.results.length || side.challenge.tests.length,
     created_at: nowMs(),
   });
   const newAchievements = await evaluateAchievements(userId);
@@ -213,6 +246,7 @@ export async function recordSideResult(userId: string, sideId: string, body: Rec
     message: passed
       ? `Side quest solved! Claim +${side.xp} XP on the Quests page.`
       : "Not solved yet. Read the failing check, adjust one thing, and try again.",
+    grade: { results: publicTestResults(graded.results), fatal: graded.fatal ?? null, error: graded.error },
   };
 }
 

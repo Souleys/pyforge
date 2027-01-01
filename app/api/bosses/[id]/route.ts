@@ -2,6 +2,8 @@ import { isResponse, requireApiUser } from "@/lib/auth";
 import { submitBoss } from "@/lib/actions";
 import { getState } from "@/lib/progress";
 
+export const maxDuration = 60;
+
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const user = await requireApiUser();
   if (isResponse(user)) return user;

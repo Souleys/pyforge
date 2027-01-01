@@ -17,6 +17,10 @@ import { clampSpeechRate } from "./speech";
 import { GEMINI_VOICE_PREFIX, parseGeminiVoice } from "./providers";
 import { activityDaysFromRows, evaluateAchievements, streakInfoFromDays } from "./achievements";
 import { listQuests } from "./quests";
+import { gradePython, publicTestResults } from "./grade-python";
+import { gradeQuiz } from "./grade-quiz";
+import { dueMistakes, recordMistakes } from "./mistakes";
+import { catalogPayload } from "./public-content";
 import { computeCareer } from "./career";
 import type {
   EventResult,
@@ -37,7 +41,7 @@ export type LessonEvent =
   | { type: "solution_viewed"; kind: "guided" | "independent" }
   | {
       type: "guided_result" | "independent_result";
-      passed: boolean;
+      passed?: boolean;
       hintsUsed: number;
       solutionViewed: boolean;
       code?: string;
@@ -45,7 +49,7 @@ export type LessonEvent =
       passedTests?: number;
       totalTests?: number;
     }
-  | { type: "quiz_result"; score: number; total: number; answers?: unknown[] };
+  | { type: "quiz_result"; score?: number; total?: number; answers?: unknown };
 
 /** A browser voice URI, a valid "gemini:<voice>" value, or "" for Auto. */
 function normalizeReadAloudVoice(value: string): string {
@@ -69,6 +73,7 @@ export async function getPreferences(userId: string): Promise<PreferencesView> {
     theme: isThemeId(row.theme) ? row.theme : DEFAULT_THEME,
     readAloudVoice: normalizeReadAloudVoice(typeof row.read_aloud_voice === "string" ? row.read_aloud_voice : ""),
     readAloudRate: clampSpeechRate(row.read_aloud_rate),
+    streakFreezes: Math.max(0, Math.floor(Number(row.streak_freezes ?? 1))),
   };
 }
 
@@ -109,7 +114,20 @@ export async function updatePreferences(userId: string, patch: Record<string, un
   return next;
 }
 
-function unlockFor(prereqs: string[], done: Set<string>): string[] {
+const ORIGINAL_PREREQS: Record<string, string[]> = {
+  "l10-1": ["l9-2"],
+  "l10-2": ["l10-1"],
+  "l12-1": ["l10-2"],
+};
+
+function prereqsMet(lessonId: string, prereqs: string[], done: Set<string>): boolean {
+  if (prereqs.every((p) => done.has(p))) return true;
+  const legacy = ORIGINAL_PREREQS[lessonId];
+  return Boolean(legacy && legacy.every((p) => done.has(p)));
+}
+
+function unlockFor(lessonId: string, prereqs: string[], done: Set<string>): string[] {
+  if (prereqsMet(lessonId, prereqs, done)) return [];
   return prereqs.filter((p) => !done.has(p)).map((p) => LESSON_MAP[p]?.title ?? p);
 }
 
@@ -119,12 +137,14 @@ async function loadLessonState(
   const rows = await dbAll<Row>("lesson_progress", [eq("user_id", userId)]);
   const rowsByLesson = new Map(rows.map((r) => [String(r.lesson_id), r]));
   const done = new Set(rows.filter((r) => Number(r.completed ?? 0) === 1).map((r) => String(r.lesson_id)));
+  const user = await dbGet<Row>("users", [eq("id", userId)]);
+  const placement = Number(user?.placement_level ?? 0);
   const out: Record<string, LessonProgressView> = {};
   for (const l of ALL_LESSONS) {
     const row = rowsByLesson.get(l.id);
     const steps = parseJson<LessonStepState>(String(row?.steps_json ?? "{}"), {});
-    const missing = unlockFor(l.prerequisites, done);
-    const unlocked = missing.length === 0;
+    const missing = unlockFor(l.id, l.prerequisites, done);
+    const unlocked = missing.length === 0 || (placement > 1 && l.level < placement);
     const completed = Number(row?.completed ?? 0) === 1;
     const attempts = Number(row?.attempts ?? 0);
     const touched = Boolean(row) && (Object.keys(steps).length > 0 || attempts > 0);
@@ -155,7 +175,10 @@ export async function recordLessonEvent(userId: string, lessonId: string, event:
   if (!lesson) return { ...emptyResult({}), ok: false, message: "Unknown lesson." };
   const rows = await dbAll<Row>("lesson_progress", [eq("user_id", userId)]);
   const byLesson = new Map(rows.map((r) => [String(r.lesson_id), r]));
-  const prereqMissing = lesson.prerequisites.filter((p) => Number(byLesson.get(p)?.completed ?? 0) !== 1);
+  const doneIds = new Set([...byLesson.entries()].filter(([, row]) => Number(row.completed ?? 0) === 1).map(([id]) => id));
+  const prereqMissing = prereqsMet(lessonId, lesson.prerequisites, doneIds)
+    ? []
+    : lesson.prerequisites.filter((p) => Number(byLesson.get(p)?.completed ?? 0) !== 1);
   if (prereqMissing.length > 0) {
     return {
       ok: false,
@@ -174,6 +197,7 @@ export async function recordLessonEvent(userId: string, lessonId: string, event:
   let message: string | undefined;
   let passed: boolean | undefined;
   let duration = 0;
+  let gradeDetail: Record<string, unknown> | undefined;
 
   const award = async (amount: number, reason: string, source: string) => {
     const got = await applyXp(userId, amount, reason, source);
@@ -204,9 +228,18 @@ export async function recordLessonEvent(userId: string, lessonId: string, event:
     const hints = Math.max(0, Math.floor(Number(event.hintsUsed) || 0));
     const sol = Boolean(event.solutionViewed);
     duration = Math.max(0, Math.min(900, Math.round(Number(event.durationSec) || 0)));
+    const exercise = kind === "guided" ? lesson.guided : lesson.independent;
+    const graded = await gradePython(String(event.code ?? ""), exercise.tests);
+    const serverPassed = Boolean(graded.ok) && graded.results.length > 0 && graded.results.every((t) => t.passed);
+    gradeDetail = {
+      results: publicTestResults(graded.results),
+      error: graded.error,
+      fatal: graded.fatal ?? null,
+      stdout: graded.stdout,
+    };
     const prev = steps[kind];
     const attempts = (prev?.attempts ?? 0) + 1;
-    if (event.passed) {
+    if (serverPassed) {
       if (!prev?.solved) {
         steps[kind] = { solved: true, hintsUsed: hints, solutionViewed: sol, attempts };
         const amount = kind === "guided" ? guidedXp(hints, sol) : independentXp(hints, sol);
@@ -239,24 +272,36 @@ export async function recordLessonEvent(userId: string, lessonId: string, event:
       };
       message = "Not all checks passed yet. Read the feedback carefully, change one thing at a time, and try again.";
     }
-    passed = Boolean(event.passed);
+    passed = serverPassed;
+    if (!serverPassed) {
+      await recordMistakes(userId, lessonId, "exercise", `${lessonId}:${kind}`, exercise.prompt);
+    }
     await dbInsert("exercise_attempts", {
       user_id: userId,
       exercise_id: `${lessonId}:${kind}`,
       lesson_id: lessonId,
       kind,
-      passed: event.passed ? 1 : 0,
+      passed: serverPassed ? 1 : 0,
       code: String(event.code ?? "").slice(0, 20000),
       hints_used: hints,
       solution_viewed: sol ? 1 : 0,
       duration,
-      passed_tests: Math.max(0, Math.floor(Number(event.passedTests) || 0)),
-      total_tests: Math.max(0, Math.floor(Number(event.totalTests) || 0)),
+      passed_tests: graded.results.filter((t) => t.passed).length,
+      total_tests: graded.results.length || exercise.tests.length,
       created_at: now,
     });
   } else if (event.type === "quiz_result") {
-    const total = Math.max(1, Math.floor(Number(event.total) || 1));
-    const score = Math.max(0, Math.min(total, Math.floor(Number(event.score) || 0)));
+    const answerMap = normalizeQuizAnswers(lesson.quiz.map((q) => q.id), event.answers);
+    const gradedQuiz = gradeQuiz(lesson.quiz, answerMap);
+    const total = Math.max(1, gradedQuiz.total);
+    const score = gradedQuiz.score;
+    gradeDetail = { items: gradedQuiz.items, score, total };
+    for (const item of gradedQuiz.items) {
+      if (!item.correct) {
+        const question = lesson.quiz.find((q) => q.id === item.id);
+        await recordMistakes(userId, lessonId, "quiz", item.id, question?.prompt ?? item.id);
+      }
+    }
     const pct = Math.round((score / total) * 100);
     steps.quizAttempts = (steps.quizAttempts ?? 0) + 1;
     const prevBest = steps.quizBest ?? 0;
@@ -320,17 +365,63 @@ export async function recordLessonEvent(userId: string, lessonId: string, event:
   );
 
   const newAchievements = await evaluateAchievements(userId);
-  return { ok: true, xpAwarded, xpReasons, newAchievements, message, lessonCompleted, mastery, passed };
+  return { ok: true, xpAwarded, xpReasons, newAchievements, message, lessonCompleted, mastery, passed, grade: gradeDetail };
 }
 
-export async function submitReview(userId: string, lessonId: string, score: number, total: number): Promise<EventResult> {
+function normalizeQuizAnswers(ids: string[], answers: unknown): Record<string, string> {
+  if (Array.isArray(answers)) {
+    return Object.fromEntries(ids.map((id, i) => [id, String(answers[i] ?? "")]));
+  }
+  if (answers && typeof answers === "object") {
+    const out: Record<string, string> = {};
+    for (const id of ids) out[id] = String((answers as Record<string, unknown>)[id] ?? "");
+    return out;
+  }
+  return Object.fromEntries(ids.map((id) => [id, ""]));
+}
+
+export async function submitReview(
+  userId: string,
+  lessonId: string,
+  payload: { score?: number; total?: number; code?: string; blanks?: Record<string, string> }
+): Promise<EventResult> {
   const lesson = LESSON_MAP[lessonId];
   if (!lesson) return { ...emptyResult({}), ok: false, message: "Unknown lesson." };
   const sched = await dbGet<Row>("review_schedule", [eq("user_id", userId), eq("lesson_id", lessonId)]);
   if (!sched) return { ...emptyResult({}), ok: false, message: "This lesson is not in your review schedule yet." };
-  const t = Math.max(1, Math.floor(Number(total) || 1));
-  const s = Math.max(0, Math.min(t, Math.floor(Number(score) || 0)));
+  const { recallForLesson } = await import("./curriculum/recall");
+  const { gradeQuiz } = await import("./grade-quiz");
+  const recall = recallForLesson(lessonId);
+  let s = 0;
+  let t = 1;
+  const detail: Record<string, unknown> = {};
+  if (recall) {
+    const graded = await gradePython(String(payload.code ?? ""), recall.coding.tests);
+    const codingPassed = Boolean(graded.ok) && graded.results.every((r) => r.passed);
+    detail.coding = { passed: codingPassed, results: publicTestResults(graded.results), fatal: graded.fatal ?? null };
+    const blankResults = recall.blanks.map((b) => {
+      const given = String(payload.blanks?.[b.id] ?? "").trim();
+      const correct = b.accepted.some((a) => a.toLowerCase() === given.toLowerCase());
+      return { id: b.id, correct };
+    });
+    detail.blanks = blankResults;
+    t = 1 + blankResults.length;
+    s = (codingPassed ? 1 : 0) + blankResults.filter((b) => b.correct).length;
+    if (!codingPassed) await recordMistakes(userId, lessonId, "recall", `${lessonId}:recall`, recall.coding.prompt);
+  } else {
+    const gradedQuiz = gradeQuiz(lesson.quiz, {});
+    t = gradedQuiz.total;
+    s = 0;
+  }
   const pct = Math.round((s / t) * 100);
+  await dbInsert("review_attempts", {
+    user_id: userId,
+    lesson_id: lessonId,
+    score: s,
+    total: t,
+    detail_json: JSON.stringify(detail).slice(0, 20000),
+    created_at: nowMs(),
+  });
   const passed = pct >= MASTERY.QUIZ_PASS;
   const now = nowMs();
   let ease = Number(sched.ease ?? 2.3);
@@ -376,6 +467,7 @@ export async function submitReview(userId: string, lessonId: string, score: numb
     message: passed
       ? `Review passed (${pct}%). Next review in ${interval} day${interval === 1 ? "" : "s"}.`
       : `Review scored ${pct}%. No problem — it is due again tomorrow. Re-read the explanation and examples tonight.`,
+    grade: detail,
   };
 }
 
@@ -461,6 +553,7 @@ export async function getState(userId: string): Promise<StateView> {
     quizRows,
     activityRows,
     lessonRows,
+    reviewRows: schedRows,
   });
 
   const qualified =
@@ -609,6 +702,16 @@ export async function getState(userId: string): Promise<StateView> {
     interviews,
     hasReport: Boolean(reportRow),
     lastReportAt: reportRow ? Number(reportRow.created_at) : null,
+    catalog: (() => {
+      const cat = catalogPayload();
+      return { lessons: cat.lessons, projects: cat.projects, bosses: cat.bosses, sides: cat.sides };
+    })(),
+    dueMistakes: await dueMistakes(userId),
+    streakFreezes: prefs.streakFreezes ?? 1,
+    portfolioSlug: String(userRow.portfolio_slug ?? ""),
+    portfolioPublic: Number(userRow.portfolio_public ?? 0) === 1,
+    placementLevel: Number(userRow.placement_level ?? 0),
+    onboardingDone: Number(userRow.onboarding_done ?? 0) === 1,
   };
 }
 

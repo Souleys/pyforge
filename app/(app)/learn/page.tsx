@@ -4,14 +4,15 @@ import Link from "next/link";
 import { Check, Lock, Play, Swords, FolderKanban, Compass, ArrowRight } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { PageLoader, ProgressBar, Pill, RichText } from "@/components/ui";
-import { LEVELS, PROJECTS, BOSSES, SPECIALIZATIONS, ALL_LESSONS, LESSON_MAP } from "@/lib/curriculum";
+import { LEVELS } from "@/lib/curriculum/levels";
+import { SPECIALIZATIONS } from "@/lib/curriculum/specializations";
 
 export default function LearnPage() {
   const { state } = useApp();
   if (!state) return <PageLoader />;
 
-  const projectByLevel = (level: number) => PROJECTS.filter((p) => p.level === level);
-  const capstones = PROJECTS.filter((p) => p.kind === "capstone");
+  const projectByLevel = (level: number) => state.catalog.projects.filter((p) => p.level === level);
+  const capstones = state.catalog.projects.filter((p) => p.kind === "capstone");
 
   return (
     <div className="space-y-6">
@@ -31,8 +32,8 @@ export default function LearnPage() {
       <div className="space-y-6">
         {LEVELS.map((lv) => {
           const levelState = state.levels.find((x) => x.id === lv.id)!;
-          const lessons = ALL_LESSONS.filter((l) => l.level === lv.id);
-          const boss = BOSSES.find((b) => b.level === lv.id);
+          const lessons = state.catalog.lessons.filter((l) => l.level === lv.id);
+          const boss = state.catalog.bosses.find((b) => b.level === lv.id);
           const projects = projectByLevel(lv.id);
           const isCapstoneLevel = lv.id === 11;
           const locked = !levelState.unlocked;
@@ -197,14 +198,14 @@ export default function LearnPage() {
                 <div className="mt-3 text-xs text-muted">Recommended lessons: {done}/{s.coreLessons.length} complete</div>
                 <ProgressBar value={(done / Math.max(1, s.coreLessons.length)) * 100} className="mt-1.5" />
                 <div className="mt-2 text-xs text-muted">
-                  Focus: {s.coreLessons.slice(0, 3).map((id) => LESSON_MAP[id]?.title ?? id).join(", ")}
+                  Focus: {s.coreLessons.slice(0, 3).map((id) => state.catalog.lessons.find((l) => l.id === id)?.title ?? id).join(", ")}
                 </div>
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   {s.tools.slice(0, 5).map((t) => <span key={t} className="chip text-[11px]">{t}</span>)}
                 </div>
                 {s.projectId && state.projects[s.projectId] && (
                   <Link href={`/projects/${s.projectId}`} className="btn-soft mt-3 w-full text-xs">
-                    Project: {PROJECTS.find((p) => p.id === s.projectId)?.title ?? s.projectId} <ArrowRight size={13} />
+                    Project: {state.catalog.projects.find((p) => p.id === s.projectId)?.title ?? s.projectId} <ArrowRight size={13} />
                   </Link>
                 )}
                 <ul className="mt-3 space-y-1 text-xs text-muted">
