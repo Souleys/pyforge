@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: pyforge
+    runtime: node
+    plan: starter
+    buildCommand: npm install && npm run build
+    startCommand: npm run start:prod
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATA_DIR
+        value: /var/data
+    disk:
+      name: pyforge-data
+      mountPath: /var/data
+      sizeGB: 1
