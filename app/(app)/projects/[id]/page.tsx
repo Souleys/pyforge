@@ -89,9 +89,9 @@ export default function ProjectPage() {
     return (
       <div className="mx-auto max-w-2xl space-y-4">
         <Link href="/projects" className="link inline-flex items-center gap-1 text-sm"><ArrowLeft size={14} /> Projects</Link>
-        <div className="card p-8 text-center">
+        <div className="py-8 text-center">
           <Lock size={28} className="mx-auto text-muted" />
-          <h1 className="mt-3 text-xl font-bold">{project.title} is locked</h1>
+          <h1 className="mt-3 text-xl font-semibold">{project.title} is locked</h1>
           <p className="mx-auto mt-2 max-w-md text-sm text-muted">This project relies on skills from these lessons. Complete them first so you can build it with understanding, not guesswork.</p>
           <div className="mt-4 space-y-2">
             {missing.map((m) => (
@@ -109,23 +109,21 @@ export default function ProjectPage() {
   const readOnlyDone = progress.status === "completed";
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="mx-auto max-w-3xl space-y-8">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link href="/projects" className="link inline-flex items-center gap-1 text-sm"><ArrowLeft size={14} /> Projects</Link>
         <span className="text-xs text-muted">Level {project.level}{meta ? ` · ${meta.title}` : ""} · {project.kind === "capstone" ? "Capstone project" : "Level project"}</span>
       </div>
 
-      <header className="card p-5">
+      <header>
         <div className="flex flex-wrap items-center gap-2">
           {project.kind === "capstone" ? <Pill tone="accent2"><Rocket size={11} /> Capstone</Pill> : <Pill tone="accent">Level {project.level}</Pill>}
           {progress.status === "completed" ? <Pill tone="success"><Check size={11} /> Completed</Pill> : progress.status === "in_progress" ? <Pill tone="gold">In progress</Pill> : <Pill tone="muted">Not started</Pill>}
           <Pill tone="gold">+{project.xp} XP</Pill>
         </div>
-        <h1 className="mt-2 text-2xl font-bold">{project.title}</h1>
+        <h1 className="page-title mt-2">{project.title}</h1>
         <p className="mt-1 text-sm text-muted">{project.tagline}</p>
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {project.skills.map((s) => <span key={s} className="chip">{s}</span>)}
-        </div>
+        <p className="mt-2 text-xs text-muted">{project.skills.join(" · ")}</p>
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           <div>
             <div className="mb-1 flex justify-between text-[11px] text-muted"><span>Milestones</span><span>{msDone}/{project.milestones.length}</span></div>
@@ -151,10 +149,10 @@ export default function ProjectPage() {
         </div>
       </header>
 
-      {message && <div className="rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm" role="status"><RichText text={message} /></div>}
+      {message && <div className="notice text-sm" role="status"><RichText text={message} /></div>}
 
-      <section className="card p-5">
-        <h2 className="font-bold">Project workspace</h2>
+      <section>
+        <h2 className="section-title">Project workspace</h2>
         <p className="mt-1 text-sm text-muted">Write the project here. Automated checks run on the server against your files. Practice running Python still happens in your browser in lessons and the Code Lab.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {Object.keys(files).map((name) => (
@@ -185,31 +183,31 @@ export default function ProjectPage() {
         </ul>
       </section>
 
-      <section className="card p-5">
-        <h2 className="flex items-center gap-2 font-bold"><FileText size={16} className="text-accent" /> The brief</h2>
+      <section>
+        <h2 className="flex items-center gap-2 section-title"><FileText size={16} className="text-accent" /> The brief</h2>
         <RichText text={project.brief} className="mt-2 text-sm text-fg/90" />
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          <div className="rounded-xl border border-line bg-surface2/40 p-3">
+        <div className="mt-4 grid gap-6 md:grid-cols-2">
+          <div>
             <h3 className="text-sm font-semibold">Planning</h3>
             <ul className="mt-1.5 list-disc space-y-1 pl-4 text-sm text-muted">
               {project.planning.map((x, i) => <li key={i}><RichText text={x} className="[&_p]:inline" /></li>)}
             </ul>
           </div>
-          <div className="rounded-xl border border-line bg-surface2/40 p-3">
+          <div>
             <h3 className="text-sm font-semibold">Architecture</h3>
             <RichText text={project.architecture} className="mt-1.5 text-sm text-muted" />
           </div>
         </div>
       </section>
 
-      <section className="card p-5">
-        <h2 className="flex items-center gap-2 font-bold"><ListChecks size={16} className="text-accent" /> Requirements — verify each one works</h2>
+      <section>
+        <h2 className="flex items-center gap-2 section-title"><ListChecks size={16} className="text-accent" /> Requirements — verify each one works</h2>
         <p className="mt-1 text-xs text-muted">Tick a requirement only when the feature works and you have tried it. Honest self-checking is the point.</p>
         <div className="mt-3 space-y-2">
           {project.requirements.map((req, i) => {
             const done = progress.requirements.includes(i);
             return (
-              <label key={i} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm transition ${done ? "border-success/40 bg-success/5" : "border-line bg-surface2/40 hover:border-accent/40"}`}>
+              <label key={i} className={`flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm ${done ? "text-muted" : ""}`}>
                 <input type="checkbox" className="mt-1 accent-[var(--accent)]" checked={done} disabled={busy !== null} onChange={() => act("toggle_requirement", { index: i })} />
                 <RichText text={req} className={done ? "text-muted line-through decoration-muted/50" : ""} />
               </label>
@@ -218,14 +216,14 @@ export default function ProjectPage() {
         </div>
       </section>
 
-      <section className="card p-5">
-        <h2 className="flex items-center gap-2 font-bold"><Milestone size={16} className="text-accent" /> Development milestones</h2>
+      <section>
+        <h2 className="flex items-center gap-2 section-title"><Milestone size={16} className="text-accent" /> Development milestones</h2>
         <p className="mt-1 text-xs text-muted">Finish milestones in order. Each one awards +8 XP the first time — small steps keep momentum.</p>
         <div className="mt-3 space-y-2">
           {project.milestones.map((m, i) => {
             const done = progress.milestones.includes(m.id);
             return (
-              <label key={m.id} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm transition ${done ? "border-success/40 bg-success/5" : "border-line bg-surface2/40 hover:border-accent/40"}`}>
+              <label key={m.id} className={`flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm ${done ? "text-muted" : ""}`}>
                 <input type="checkbox" className="mt-1 accent-[var(--accent)]" checked={done} disabled={busy !== null} onChange={() => act("toggle_milestone", { milestoneId: m.id })} />
                 <div>
                   <div className={`font-medium ${done ? "text-muted line-through decoration-muted/50" : ""}`}>{i + 1}. {m.title}</div>
@@ -244,7 +242,7 @@ export default function ProjectPage() {
           { title: "Documentation", icon: <FileText size={15} className="text-accent2" />, items: project.docs },
           { title: "Git & GitHub", icon: <GitBranch size={15} className="text-gold" />, items: project.github },
         ].map((block) => (
-          <div key={block.title} className="card p-4">
+          <div key={block.title}>
             <h3 className="flex items-center gap-2 text-sm font-bold">{block.icon} {block.title}</h3>
             <ul className="mt-2 list-disc space-y-1 pl-4 text-sm text-muted">
               {block.items.map((x, i) => <li key={i}><RichText text={x} className="[&_p]:inline" /></li>)}
@@ -253,8 +251,8 @@ export default function ProjectPage() {
         ))}
       </section>
 
-      <section className="card p-5">
-        <h2 className="flex items-center gap-2 font-bold"><GitBranch size={16} className="text-gold" /> Publish &amp; reflect</h2>
+      <section>
+        <h2 className="flex items-center gap-2 section-title"><GitBranch size={16} className="text-gold" /> Publish &amp; reflect</h2>
         <div className="mt-3 grid gap-4 md:grid-cols-2">
           <div>
             <label className="label" htmlFor="repo">GitHub repository link</label>
@@ -276,8 +274,8 @@ export default function ProjectPage() {
         </div>
       </section>
 
-      <section className="card p-5">
-        <h2 className="flex items-center gap-2 font-bold"><ClipboardCheck size={16} className="text-success" /> Final evaluation</h2>
+      <section>
+        <h2 className="flex items-center gap-2 section-title"><ClipboardCheck size={16} className="text-success" /> Final evaluation</h2>
         <p className="mt-1 text-xs text-muted">
           Check only what is genuinely true. To complete the project you need: all milestones done, all requirements verified, notes of 20+ characters, and at least 75% of these criteria checked.
         </p>
@@ -285,7 +283,7 @@ export default function ProjectPage() {
           {project.evaluation.map((c) => {
             const checked = checks.includes(c.id);
             return (
-              <label key={c.id} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm transition ${checked ? "border-success/40 bg-success/5" : "border-line bg-surface2/40 hover:border-accent/40"}`}>
+              <label key={c.id} className={`flex min-h-11 cursor-pointer items-start gap-3 py-2 text-sm ${checked ? "text-muted" : ""}`}>
                 <input
                   type="checkbox"
                   className="mt-1 accent-[var(--accent)]"

@@ -119,7 +119,7 @@ export default function Quiz({ questions, title = "Knowledge check", submitLabel
           qi
         );
         return (
-          <div key={q.id} className={`card-2 p-4 ${graded && r ? (r.correct ? "border-success/40" : "border-danger/40") : ""}`}>
+          <div key={q.id} className={`border-b border-line/80 py-4 last:border-b-0 ${graded && r ? (r.correct ? "text-fg" : "") : ""}`}>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <Pill tone="muted">{TYPE_LABEL[q.type]}</Pill>
               <div className="flex items-center gap-2">

@@ -163,14 +163,14 @@ export default function TutorDock() {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="fixed right-4 z-[60] hidden items-center gap-2 rounded-full border border-accent/50 bg-accent px-4 py-3 text-sm font-semibold text-[var(--btn-fg)] shadow-xl transition hover:brightness-110 lg:bottom-5 lg:flex"
+          className="fixed right-5 z-[60] hidden min-h-11 items-center gap-2 rounded-full bg-accent px-4 py-2.5 text-sm font-semibold text-[var(--btn-fg)] shadow-lg transition hover:brightness-110 lg:bottom-5 lg:flex"
           aria-label="Open the AI tutor"
         >
           <Bot size={18} /> Tutor
         </button>
       )}
       {open && (
-        <div className="fixed inset-0 z-[60] flex h-dvh w-full flex-col overflow-hidden bg-surface shadow-2xl sm:inset-auto sm:bottom-5 sm:right-5 sm:h-[min(640px,calc(100vh-5rem))] sm:w-[420px] sm:rounded-2xl sm:border sm:border-line">
+        <div className="fixed inset-0 z-[60] flex h-dvh w-full flex-col overflow-hidden bg-surface shadow-2xl sm:inset-auto sm:bottom-5 sm:right-5 sm:h-[min(640px,calc(100vh-5rem))] sm:w-[400px] sm:rounded-xl sm:border sm:border-line">
           <div
             className="flex items-center justify-between gap-2 border-b border-line bg-surface2 px-4 pb-3"
             style={{ paddingTop: "calc(0.75rem + env(safe-area-inset-top))" }}
@@ -197,9 +197,9 @@ export default function TutorDock() {
           )}
           <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-3">
             {messages.length === 0 && (
-              <div className="rounded-xl border border-line bg-surface2/50 p-3 text-[13px] text-muted">
+              <div className="flex min-h-[12rem] flex-col justify-center px-1 py-6 text-[13px] text-muted">
                 <p className="font-medium text-fg">Ask me anything about what you are learning.</p>
-                <p className="mt-1">
+                <p className="mt-1 max-w-sm">
                   {context.title ? (
                     <>You are working on <span className="font-medium text-fg">{context.title}</span>. I can see your code and your last run output when you open an exercise.</>
                   ) : (

@@ -37,14 +37,14 @@ export default function AuthForm({ mode }: { mode: "login" | "register" }) {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-bg px-4 py-10 text-fg">
-      <div className="w-full max-w-md">
-        <Link href="/" className="mb-6 flex items-center justify-center gap-2.5">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-accent/15 text-accent"><Code2 size={22} /></span>
-          <span className="text-xl font-bold">PyForge</span>
+      <div className="w-full max-w-[24rem]">
+        <Link href="/" className="mb-8 flex items-center justify-center gap-2.5">
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/15 text-accent"><Code2 size={20} /></span>
+          <span className="text-lg font-semibold">PyForge</span>
         </Link>
-        <div className="card p-6 sm:p-8">
-          <h1 className="text-xl font-bold">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
-          <p className="mt-1 text-sm text-muted">
+        <div className="rounded-xl border border-line/80 bg-surface p-6">
+          <h1 className="text-xl font-semibold tracking-tight">{mode === "login" ? "Welcome back" : "Create your account"}</h1>
+          <p className="mt-1.5 text-sm leading-relaxed text-muted">
             {mode === "login" ? "Sign in to continue your path from zero to career-ready." : "Start at Level 1, Lesson 1. Your progress is saved to your account on every device."}
           </p>
           <form onSubmit={submit} className="mt-5 space-y-4" noValidate>

@@ -21,8 +21,8 @@ function Verify() {
   }, [token]);
   return (
     <div className="flex min-h-screen items-center justify-center bg-bg px-4 text-fg">
-      <div className="card w-full max-w-md p-6">
-        <h1 className="text-xl font-bold">Email verification</h1>
+      <div className="w-full max-w-[24rem] rounded-xl border border-line/80 bg-surface p-6">
+        <h1 className="text-xl font-semibold tracking-tight">Email verification</h1>
         <p className="mt-2 text-sm text-muted">{message}</p>
         <Link href="/dashboard" className="link mt-4 inline-block text-sm">Go to the dashboard</Link>
       </div>

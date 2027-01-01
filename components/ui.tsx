@@ -114,24 +114,36 @@ export function PageLoader({ label = "Loading…" }: { label?: string }) {
 
 export function EmptyState({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
-    <div className="card p-8 text-center">
-      <h3 className="text-lg font-semibold">{title}</h3>
+    <div className="py-8 text-center">
+      <h3 className="text-base font-semibold">{title}</h3>
       {children && <div className="mx-auto mt-2 max-w-md text-sm text-muted">{children}</div>}
     </div>
   );
 }
 
+export function PageHeader({ title, children, action }: { title: string; children?: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <header className="flex flex-wrap items-end justify-between gap-4">
+      <div className="min-w-0">
+        <h1 className="page-title">{title}</h1>
+        {children ? <div className="page-lead">{children}</div> : null}
+      </div>
+      {action}
+    </header>
+  );
+}
+
 export function Pill({ children, tone = "default", className = "" }: { children: React.ReactNode; tone?: "default" | "accent" | "accent2" | "gold" | "success" | "danger" | "muted"; className?: string }) {
   const tones: Record<string, string> = {
-    default: "border-line bg-surface2 text-fg",
-    accent: "border-accent/40 bg-accent/15 text-accent",
-    accent2: "border-accent2/40 bg-accent2/15 text-accent2",
-    gold: "border-gold/40 bg-gold/15 text-gold",
-    success: "border-success/40 bg-success/15 text-success",
-    danger: "border-danger/40 bg-danger/15 text-danger",
-    muted: "border-line bg-transparent text-muted",
+    default: "bg-surface2 text-fg",
+    accent: "bg-accent/15 text-accent",
+    accent2: "bg-accent2/15 text-accent2",
+    gold: "bg-gold/15 text-gold",
+    success: "bg-success/15 text-success",
+    danger: "bg-danger/15 text-danger",
+    muted: "bg-transparent text-muted",
   };
-  return <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium ${tones[tone]} ${className}`}>{children}</span>;
+  return <span className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-medium ${tones[tone]} ${className}`}>{children}</span>;
 }
 
 export function fmtMinutes(total: number): string {

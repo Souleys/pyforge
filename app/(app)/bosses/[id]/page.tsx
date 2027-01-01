@@ -158,12 +158,12 @@ export default function BossPage() {
         {alreadyPassed && <Pill tone="gold"><Trophy size={11} /> Already defeated — rematch</Pill>}
       </div>
 
-      <header className="card p-5">
+      <header>
         <div className="flex flex-wrap items-center gap-2">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gold/15 text-sm font-bold text-gold">{boss.level}</span>
           <div>
             <div className="text-xs font-semibold uppercase tracking-wide text-gold">Level {boss.level} boss assessment</div>
-            <h1 className="text-xl font-bold">{boss.title}</h1>
+            <h1 className="page-title">{boss.title}</h1>
           </div>
           {phase === "active" && (
             <span className={`ml-auto flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono text-sm font-semibold ${timeLeft < 120 ? "border-danger/50 bg-danger/10 text-danger" : "border-line bg-surface2 text-fg"}`}>
@@ -182,8 +182,8 @@ export default function BossPage() {
       </header>
 
       {phase === "intro" && (
-        <div className="card p-5">
-          <h2 className="font-semibold">How the boss works</h2>
+        <div>
+          <h2 className="section-title">How the boss works</h2>
           <ol className="mt-3 space-y-2 text-sm text-muted">
             <li><strong className="text-fg">1. Mixed quiz.</strong> Questions come from every lesson in Level {boss.level}, in a different order than the lessons. You cannot go back once you submit the quiz.</li>
             <li><strong className="text-fg">2. Coding challenge.</strong> One problem that needs the level&apos;s ideas together. You can run and check it as often as you like inside the timer.</li>
@@ -211,7 +211,7 @@ export default function BossPage() {
           </div>
 
           {stage === "quiz" && (
-            <div className="card p-4 sm:p-5">
+            <div>
               <Quiz
                 key={`boss-quiz-${boss.id}-${runKey}`}
                 questions={questions}
@@ -237,7 +237,7 @@ export default function BossPage() {
           )}
 
           {stage === "challenge" && (
-            <div className="card p-4 sm:p-5">
+            <div>
               <ExercisePanel
                 key={`boss-challenge-${boss.id}-${runKey}`}
                 storageKey={`pf:boss:${boss.id}`}

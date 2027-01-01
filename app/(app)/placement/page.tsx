@@ -15,11 +15,11 @@ export default function PlacementPage() {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [result, setResult] = useState<string | null>(null);
   return (
-    <div className="mx-auto max-w-2xl space-y-4">
-      <h1 className="text-2xl font-bold">Optional placement check</h1>
-      <p className="text-sm text-muted">This does not mark lessons complete. It only unlocks earlier levels if you already know the basics.</p>
+    <div className="mx-auto max-w-2xl space-y-5">
+      <h1 className="page-title">Optional placement check</h1>
+      <p className="page-lead">This does not mark lessons complete. It only unlocks earlier levels if you already know the basics.</p>
       {QUESTIONS.map((q) => (
-        <fieldset key={q.id} className="card p-4">
+        <fieldset key={q.id} className="py-2">
           <legend className="text-sm font-medium">{q.prompt}</legend>
           <div className="mt-2 space-y-2">
             {q.options.map((opt, i) => (

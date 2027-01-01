@@ -62,8 +62,8 @@ export default function ChangePasswordPanel() {
   };
 
   return (
-    <section className="card p-5">
-      <h2 className="flex items-center gap-2 font-bold">
+    <section>
+      <h2 className="flex items-center gap-2 section-title">
         <KeyRound size={16} className="text-accent" /> Change password
       </h2>
       <p className="mt-1 max-w-2xl text-xs text-muted">

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { RefreshCw, ArrowLeft, CalendarClock, CheckCircle2, ArrowRight } from "lucide-react";
 import { useApp } from "@/components/app-context";
-import { PageLoader, Pill, ProgressBar, dueLabel, EmptyState } from "@/components/ui";
+import { PageLoader, Pill, ProgressBar, dueLabel, EmptyState, PageHeader } from "@/components/ui";
 import { scrollPageToTop } from "@/lib/scroll";
 import ExercisePanel, { type SubmitOutcome } from "@/components/exercise-panel";
 import type { PublicExercise } from "@/lib/public-content";
@@ -66,19 +66,18 @@ export default function ReviewPage() {
 
   if (active) {
     return (
-      <div className="mx-auto max-w-3xl space-y-4">
+      <div className="mx-auto max-w-3xl space-y-5">
         <button type="button" onClick={backToQueue} className="link inline-flex items-center gap-1 text-sm">
           <ArrowLeft size={14} /> Back to review queue
         </button>
-        <div className="card p-5">
-          <div className="text-xs font-semibold uppercase tracking-wide text-accent">Spaced review</div>
-          <h1 className="mt-1 text-xl font-bold">{active.title}</h1>
-          <p className="mt-1 text-sm text-muted">
+        <div>
+          <h1 className="page-title">{active.title}</h1>
+          <p className="page-lead">
             Recall the idea with a short coding task and a fill-in line. Passing moves the next review further out; missing it brings the lesson back tomorrow.
           </p>
         </div>
         {done ? (
-          <div className="card p-6 text-center">
+          <div className="py-6 text-center">
             <CheckCircle2 size={32} className="mx-auto text-success" />
             <h2 className="mt-3 text-lg font-bold">Review finished</h2>
             <p className="mt-1 text-sm text-muted">{resultMsg}</p>
@@ -96,7 +95,7 @@ export default function ReviewPage() {
         ) : (
           <div className="space-y-4">
             {recall.blanks.map((blank) => (
-              <div key={blank.id} className="card p-4">
+              <div key={blank.id}>
                 <div className="text-sm font-medium">{blank.prompt}</div>
                 <pre className="mt-2 overflow-x-auto rounded-lg border border-line bg-[#0d1117] p-3 text-xs text-[#e6edf3]">{blank.code}</pre>
                 <input
@@ -108,7 +107,7 @@ export default function ReviewPage() {
                 />
               </div>
             ))}
-            <div className="card p-4 sm:p-5">
+            <div>
               <ExercisePanel
                 storageKey={`pf:recall:${active.id}`}
                 exercise={recall.coding}
@@ -129,20 +128,17 @@ export default function ReviewPage() {
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Spaced review</h1>
-        <p className="mt-1 max-w-2xl text-sm text-muted">
-          Reviews now ask you to recall the skill with a short coding task, not the same quiz you already passed. Missed questions and failed exercises also come back here.
-        </p>
-      </div>
+    <div className="page">
+      <PageHeader title="Spaced review">
+        Reviews now ask you to recall the skill with a short coding task, not the same quiz you already passed. Missed questions and failed exercises also come back here.
+      </PageHeader>
 
       {state.dueMistakes.length > 0 && (
-        <section className="card p-5">
-          <h2 className="font-semibold">Mistakes to revisit</h2>
-          <ul className="mt-3 space-y-2 text-sm">
+        <section>
+          <h2 className="section-title">Mistakes to revisit</h2>
+          <ul className="mt-3 divide-y divide-line/80 text-sm">
             {state.dueMistakes.map((m) => (
-              <li key={m.id} className="rounded-xl border border-line bg-surface2/50 p-3">
+              <li key={m.id} className="py-3">
                 <div className="font-medium">{m.prompt}</div>
                 <Link href={`/learn/${m.lessonId}`} className="link text-xs">Open lesson</Link>
               </li>
@@ -151,48 +147,46 @@ export default function ReviewPage() {
         </section>
       )}
 
-      <section className="card p-5">
+      <section>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 font-semibold"><RefreshCw size={16} className="text-accent" /> Due now</h2>
+          <h2 className="flex items-center gap-2 section-title"><RefreshCw size={16} className="text-accent" /> Due now</h2>
           <Pill tone={due.length ? "accent" : "muted"}>{due.length} due</Pill>
         </div>
         {due.length === 0 ? (
-          <div className="mt-3">
-            <EmptyState title="Nothing due right now">
-              {state.reviewSchedule.length === 0 ? (
-                <>Complete a lesson and it will be scheduled for review. <Link href="/learn" className="link">Go to the progression map</Link>.</>
-              ) : (
-                <>Your next review is scheduled below. Keep learning in the meantime — <Link href={state.nextLesson ? `/learn/${state.nextLesson.id}` : "/learn"} className="link">continue your next lesson</Link>.</>
-              )}
-            </EmptyState>
-          </div>
+          <EmptyState title="Nothing due right now">
+            {state.reviewSchedule.length === 0 ? (
+              <>Complete a lesson and it will be scheduled for review. <Link href="/learn" className="link">Go to the progression map</Link>.</>
+            ) : (
+              <>Your next review is scheduled below. Keep learning in the meantime — <Link href={state.nextLesson ? `/learn/${state.nextLesson.id}` : "/learn"} className="link">continue your next lesson</Link>.</>
+            )}
+          </EmptyState>
         ) : (
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <ul className="mt-3 divide-y divide-line/80">
             {due.map((r) => {
               const lesson = state.catalog.lessons.find((l) => l.id === r.lessonId);
               const mastery = state.lessons[r.lessonId]?.mastery ?? 0;
               return (
-                <div key={r.lessonId} className="rounded-xl border border-line bg-surface2/50 p-4">
+                <li key={r.lessonId} className="py-4">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold">{r.title}</span>
+                    <span className="font-medium">{r.title}</span>
                     <Pill tone="gold">{dueLabel(r.dueAt)}</Pill>
                   </div>
                   <p className="mt-1 text-xs text-muted">Level {lesson?.level} · {r.reps} review{r.reps === 1 ? "" : "s"} done · current interval {r.intervalDays} day{r.intervalDays === 1 ? "" : "s"}</p>
-                  <ProgressBar value={mastery} className="mt-2" tone="accent" />
+                  <ProgressBar value={mastery} className="mt-2 h-1.5" tone="accent" />
                   <div className="mt-3 flex flex-wrap gap-2">
                     <button type="button" onClick={() => startReview(r.lessonId)} className="btn-primary text-sm">Start review</button>
                     <Link href={`/learn/${r.lessonId}`} className="btn-ghost text-sm">Revisit lesson</Link>
                   </div>
-                </div>
+                </li>
               );
             })}
-          </div>
+          </ul>
         )}
       </section>
 
-      <section className="card p-5">
+      <section>
         <div className="flex items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 font-semibold"><CalendarClock size={16} className="text-accent2" /> Upcoming reviews</h2>
+          <h2 className="flex items-center gap-2 section-title"><CalendarClock size={16} className="text-accent2" /> Upcoming reviews</h2>
           <Link href="/learn" className="link text-xs">Progression map</Link>
         </div>
         {upcoming.length === 0 ? (

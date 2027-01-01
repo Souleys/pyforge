@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Play, RotateCcw, Save, Trash2, FileCode2, Plus, Info } from "lucide-react";
 import { useApp } from "@/components/app-context";
-import { PageLoader, Spinner, timeAgo } from "@/components/ui";
+import { PageLoader, Spinner, timeAgo, PageHeader } from "@/components/ui";
 import CodeEditor from "@/components/code-editor";
 import { getRunner, type RunResult } from "@/lib/runner";
 
@@ -129,15 +129,12 @@ export default function LabPage() {
   };
 
   return (
-    <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold">Code Lab</h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted">
-          A scratchpad with the same real Python runtime used in lessons. Experiment freely, run code, and save snippets to your account. Experiments here do not award XP — XP comes from lessons, quests, projects, and reviews.
-        </p>
-      </div>
+    <div className="page">
+      <PageHeader title="Code Lab">
+        A scratchpad with the same real Python runtime used in lessons. Experiment freely, run code, and save snippets to your account. Experiments here do not award XP — XP comes from lessons, quests, projects, and reviews.
+      </PageHeader>
 
-      <div className="flex items-start gap-2 rounded-xl border border-line bg-surface2/50 p-3 text-xs text-muted">
+      <div className="flex items-start gap-2 text-xs text-muted">
         <Info size={14} className="mt-0.5 shrink-0 text-accent" />
         <span>CPython runs locally in your browser through WebAssembly. The Python standard library is available. Third-party packages such as NumPy or Pandas are not preinstalled in the browser runtime; lessons that cover them explain the concepts and the patterns you would use in a normal Python environment.</span>
       </div>
@@ -215,8 +212,8 @@ export default function LabPage() {
         </div>
 
         <aside className="space-y-4">
-          <div className="card p-4">
-            <h2 className="flex items-center gap-2 text-sm font-bold"><Save size={15} className="text-accent" /> Save this snippet</h2>
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold"><Save size={15} className="text-accent" /> Save this snippet</h2>
             <label className="label mt-3" htmlFor="snippet-title">Title</label>
             <input id="snippet-title" className="input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Loop practice" maxLength={80} />
             <div className="mt-2 flex flex-wrap gap-2">
@@ -239,8 +236,8 @@ export default function LabPage() {
             <p className="mt-2 text-[11px] text-muted">Snippets are stored on your account (up to 50), so they follow you across devices.</p>
           </div>
 
-          <div className="card p-4">
-            <h2 className="flex items-center gap-2 text-sm font-bold"><FileCode2 size={15} className="text-accent2" /> Saved snippets ({snippets.length})</h2>
+          <div>
+            <h2 className="flex items-center gap-2 text-sm font-semibold"><FileCode2 size={15} className="text-accent2" /> Saved snippets ({snippets.length})</h2>
             {snippets.length === 0 ? (
               <p className="mt-2 text-xs text-muted">No snippets yet. Write something, give it a title, and save it.</p>
             ) : (

@@ -18,7 +18,7 @@ export default function CodeEditor({
   ariaLabel?: string;
 }) {
   return (
-    <div className="overflow-hidden rounded-xl border border-line bg-[#0d1117] text-left" aria-label={ariaLabel}>
+    <div className="overflow-hidden rounded-lg border border-line/80 bg-[#0d1117] text-left" aria-label={ariaLabel}>
       <CodeMirror
         value={value}
         height="auto"
