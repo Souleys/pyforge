@@ -44,3 +44,6 @@ jobs:
 
       - name: Check mail sender parsing and failure logs
         run: npx tsx scripts/check-mail.ts
+
+      - name: Check Kokoro speech text cleaning
+        run: npx tsx scripts/check-kokoro-text.ts

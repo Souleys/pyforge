@@ -1,0 +1,203 @@
+// Main-thread client for the Kokoro worker. The worker and model load only
+// after the first Listen press, then stay cached in this browser.
+
+import {
+  kokoroSupported,
+  readKokoroSettings,
+  type KokoroVoiceId,
+} from "./kokoro";
+
+export type KokoroProgress = {
+  status: string;
+  file: string;
+  loaded: number;
+  total: number;
+  percent: number;
+};
+
+export type KokoroReady = { device: "webgpu" | "wasm"; dtype: string };
+
+type Pending = {
+  resolve: (wav: ArrayBuffer) => void;
+  reject: (err: Error) => void;
+};
+
+let worker: Worker | null = null;
+let ready: KokoroReady | null = null;
+let loadPromise: Promise<KokoroReady> | null = null;
+let seq = 1;
+const pending = new Map<number, Pending>();
+const progressListeners = new Set<(progress: KokoroProgress) => void>();
+const readyListeners = new Set<(info: KokoroReady) => void>();
+
+function emitProgress(progress: KokoroProgress) {
+  for (const listener of progressListeners) listener(progress);
+}
+
+function emitReady(info: KokoroReady) {
+  for (const listener of readyListeners) listener(info);
+}
+
+export function onKokoroProgress(listener: (progress: KokoroProgress) => void): () => void {
+  progressListeners.add(listener);
+  return () => {
+    progressListeners.delete(listener);
+  };
+}
+
+export function onKokoroReady(listener: (info: KokoroReady) => void): () => void {
+  readyListeners.add(listener);
+  if (ready) listener(ready);
+  return () => {
+    readyListeners.delete(listener);
+  };
+}
+
+export function getKokoroReady(): KokoroReady | null {
+  return ready;
+}
+
+function ensureWorker(): Worker {
+  if (worker) return worker;
+  worker = new Worker(new URL("../workers/kokoro.worker.ts", import.meta.url), { type: "module" });
+  worker.onmessage = (event: MessageEvent) => {
+    const data = event.data as {
+      type?: string;
+      id?: number;
+      wav?: ArrayBuffer;
+      message?: string;
+      device?: "webgpu" | "wasm";
+      dtype?: string;
+      status?: string;
+      file?: string;
+      loaded?: number;
+      total?: number;
+      percent?: number;
+    };
+    if (data?.type === "progress") {
+      emitProgress({
+        status: String(data.status ?? "progress"),
+        file: String(data.file ?? ""),
+        loaded: Number(data.loaded ?? 0),
+        total: Number(data.total ?? 0),
+        percent: Number(data.percent ?? 0),
+      });
+      return;
+    }
+    if (data?.type === "ready") {
+      ready = { device: data.device === "webgpu" ? "webgpu" : "wasm", dtype: String(data.dtype ?? "q8") };
+      emitReady(ready);
+      return;
+    }
+    if (data?.type === "audio" && typeof data.id === "number" && data.wav) {
+      const entry = pending.get(data.id);
+      pending.delete(data.id);
+      entry?.resolve(data.wav);
+      return;
+    }
+    if (data?.type === "cancelled" && typeof data.id === "number") {
+      const entry = pending.get(data.id);
+      pending.delete(data.id);
+      entry?.reject(new Error("cancelled"));
+      return;
+    }
+    if (data?.type === "error") {
+      const err = new Error(data.message || "Kokoro speech failed.");
+      if (typeof data.id === "number") {
+        const entry = pending.get(data.id);
+        pending.delete(data.id);
+        entry?.reject(err);
+      } else {
+        for (const listener of loadErrorListeners) listener(err.message);
+      }
+    }
+  };
+  worker.onerror = (event) => {
+    const err = new Error(event.message || "The Kokoro worker failed.");
+    for (const [id, entry] of pending) {
+      pending.delete(id);
+      entry.reject(err);
+    }
+    loadPromise = null;
+    ready = null;
+  };
+  return worker;
+}
+
+/** Start the worker and download the model. Safe to call more than once. */
+export function loadKokoro(): Promise<KokoroReady> {
+  if (!kokoroSupported()) return Promise.reject(new Error("This browser cannot run the Kokoro voice."));
+  if (ready) return Promise.resolve(ready);
+  if (loadPromise) return loadPromise;
+  loadPromise = new Promise<KokoroReady>((resolve, reject) => {
+    const stopReady = onKokoroReady((info) => {
+      stopReady();
+      stopError();
+      resolve(info);
+    });
+    const stopError = onKokoroLoadError((message) => {
+      stopReady();
+      stopError();
+      loadPromise = null;
+      reject(new Error(message));
+    });
+    try {
+      ensureWorker().postMessage({ type: "load" });
+    } catch (err) {
+      stopReady();
+      stopError();
+      loadPromise = null;
+      reject(err instanceof Error ? err : new Error("Could not start the Kokoro worker."));
+    }
+  });
+  return loadPromise;
+}
+
+const loadErrorListeners = new Set<(message: string) => void>();
+
+function onKokoroLoadError(listener: (message: string) => void): () => void {
+  loadErrorListeners.add(listener);
+  return () => {
+    loadErrorListeners.delete(listener);
+  };
+}
+
+export function cancelKokoroGeneration(id: number) {
+  pending.get(id)?.reject(new Error("cancelled"));
+  pending.delete(id);
+  try {
+    worker?.postMessage({ type: "cancel", id });
+  } catch {
+    // ignore
+  }
+}
+
+export function cancelAllKokoroGeneration() {
+  for (const id of [...pending.keys()]) cancelKokoroGeneration(id);
+}
+
+/** Synthesize one sentence. Loads the model on first use. */
+export async function generateKokoroSpeech(
+  text: string,
+  opts: { voice?: KokoroVoiceId; speed?: number } = {}
+): Promise<{ id: number; wav: ArrayBuffer }> {
+  await loadKokoro();
+  const settings = readKokoroSettings();
+  const id = seq++;
+  const wav = await new Promise<ArrayBuffer>((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    try {
+      ensureWorker().postMessage({
+        type: "generate",
+        id,
+        text,
+        voice: opts.voice ?? settings.voice,
+        speed: opts.speed ?? settings.rate,
+      });
+    } catch (err) {
+      pending.delete(id);
+      reject(err instanceof Error ? err : new Error("Could not start speech generation."));
+    }
+  });
+  return { id, wav };
+}

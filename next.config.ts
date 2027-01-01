@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  serverExternalPackages: ["pyodide"],
+  serverExternalPackages: ["pyodide", "kokoro-js", "@huggingface/transformers"],
   outputFileTracingIncludes: {
     "/api/grade/**": ["./node_modules/pyodide/**"],
     "/api/projects/**": ["./node_modules/pyodide/**"],

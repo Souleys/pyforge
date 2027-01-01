@@ -5,6 +5,8 @@ import { Bot, Send, X, AlertTriangle } from "lucide-react";
 import { useApp } from "./app-context";
 import { Spinner } from "./ui";
 import { MessageBody, CopyButton } from "./tutor-message";
+import ReadAloudButton from "./read-aloud";
+import { tutorRaScript } from "@/lib/kokoro";
 
 type Msg = { role: "user" | "assistant"; content: string; label?: string; notice?: string };
 
@@ -223,7 +225,12 @@ export default function TutorDock() {
                     </div>
                   )}
                 </div>
-                <CopyButton text={m.content} label={m.role === "user" ? "Copy your message" : "Copy tutor reply"} />
+                <div className="flex flex-wrap items-center gap-2">
+                  <CopyButton text={m.content} label={m.role === "user" ? "Copy your message" : "Copy tutor reply"} />
+                  {m.role === "assistant" && tutorRaScript(m.content).length > 0 && (
+                    <ReadAloudButton id={`tutor-${i}`} script={tutorRaScript(m.content)} what="this tutor reply" />
+                  )}
+                </div>
               </div>
             ))}
             {sending && <Spinner label="Thinking…" />}
