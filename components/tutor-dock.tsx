@@ -163,8 +163,7 @@ export default function TutorDock() {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="fixed right-4 z-[60] flex items-center gap-2 rounded-full border border-accent/50 bg-accent px-4 py-3 text-sm font-semibold text-[var(--btn-fg)] shadow-xl transition hover:brightness-110 lg:bottom-5 lg:right-5"
-          style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}
+          className="fixed right-4 z-[60] hidden items-center gap-2 rounded-full border border-accent/50 bg-accent px-4 py-3 text-sm font-semibold text-[var(--btn-fg)] shadow-xl transition hover:brightness-110 lg:bottom-5 lg:flex"
           aria-label="Open the AI tutor"
         >
           <Bot size={18} /> Tutor

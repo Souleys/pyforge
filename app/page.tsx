@@ -43,7 +43,7 @@ export default async function LandingPage() {
           <span className="text-lg font-bold">PyForge</span>
         </div>
         <nav className="flex items-center gap-3">
-          <Link href="/login" className="btn-ghost">Sign in</Link>
+          <Link href="/login" className="btn-ghost whitespace-nowrap">Sign in</Link>
           <Link href="/register" className="btn-primary">Start learning free</Link>
         </nav>
       </header>

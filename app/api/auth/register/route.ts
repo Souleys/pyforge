@@ -1,4 +1,5 @@
 import { createSession, createUser, findUserByEmail, setSessionCookie } from "@/lib/auth";
+import { issueVerification } from "@/lib/email-verify";
 import { clientIp, rateLimit, tooManyRequests, waitText } from "@/lib/rate-limit";
 
 const REGISTER_IP_LIMIT = 10;
@@ -6,7 +7,7 @@ const REGISTER_WINDOW_MS = 60 * 60 * 1000;
 
 export async function POST(req: Request) {
   const ip = clientIp(req);
-  const limit = rateLimit("register-ip", ip, REGISTER_IP_LIMIT, REGISTER_WINDOW_MS);
+  const limit = await rateLimit("register-ip", ip, REGISTER_IP_LIMIT, REGISTER_WINDOW_MS);
   if (!limit.allowed) {
     return tooManyRequests(limit, `Too many accounts created from this network. Try again in ${waitText(limit.retryAfterSec)}.`);
   }
@@ -26,9 +27,10 @@ export async function POST(req: Request) {
   if (await findUserByEmail(email)) return Response.json({ error: "An account with this email already exists. Sign in instead." }, { status: 409 });
   try {
     const user = await createUser(email, name, password);
+    await issueVerification(user.id, user.email, req);
     const token = await createSession(user.id);
     await setSessionCookie(token);
-    return Response.json({ ok: true, user: { id: user.id, name: user.name, email: user.email } });
+    return Response.json({ ok: true, user: { id: user.id, name: user.name, email: user.email }, emailVerified: false });
   } catch {
     return Response.json({ error: "Could not create the account. Please try again." }, { status: 500 });
   }

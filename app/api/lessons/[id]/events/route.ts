@@ -1,6 +1,8 @@
 import { isResponse, requireApiUser } from "@/lib/auth";
 import { getState, recordLessonEvent, type LessonEvent } from "@/lib/progress";
 
+export const maxDuration = 60;
+
 const ALLOWED = new Set([
   "explain_viewed",
   "example_viewed",

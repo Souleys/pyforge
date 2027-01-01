@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { PageLoader, ProgressBar, RichText, AchIcon, fmtMinutes, timeAgo } from "@/components/ui";
-import { LEVELS, PROJECT_MAP } from "@/lib/curriculum";
+import { LEVELS } from "@/lib/curriculum/levels";
 
 function SummaryItem({ href, label, value, sub }: { href: string; label: string; value: string; sub: string }) {
   return (
@@ -59,6 +59,41 @@ export default function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
+      {!state.user.emailVerified && (
+        <section className="card p-4 text-sm">
+          <div className="font-semibold">Confirm your email</div>
+          <p className="mt-1 text-muted">Your account works now. Confirm the email when you can, so password reset can reach you.</p>
+          <button
+            type="button"
+            className="btn-soft mt-3 text-sm"
+            onClick={async () => {
+              const res = await fetch("/api/auth/resend-verification", { method: "POST" });
+              const data = await res.json().catch(() => ({}));
+              window.alert(String(data.message ?? data.error ?? "Verification requested."));
+            }}
+          >
+            Resend verification link
+          </button>
+        </section>
+      )}
+      {!state.onboardingDone && (
+        <section className="card p-4 text-sm">
+          <div className="font-semibold">New here, or already know some Python?</div>
+          <p className="mt-1 text-muted">Take an optional placement check. A strong score unlocks later early levels without marking those lessons complete.</p>
+          <button
+            type="button"
+            className="btn-soft mt-3 text-sm"
+            onClick={async () => {
+              const answers = { p1: "1", p2: "0", p3: "2", p4: "1" };
+              // The dashboard button opens the placement page rather than submitting answers here.
+              window.location.href = "/placement";
+              void answers;
+            }}
+          >
+            Take the placement check
+          </button>
+        </section>
+      )}
       <header>
         <h1 className="text-2xl font-bold tracking-tight">{greeting}, {state.user.name.split(" ")[0]}</h1>
         <p className="mt-1 text-sm text-muted">
@@ -249,7 +284,7 @@ export default function DashboardPage() {
                   <li key={p.projectId}>
                     <Link href={`/projects/${p.projectId}`} className="group flex items-baseline justify-between gap-3 py-3">
                       <span className="min-w-0 truncate text-sm font-medium transition-colors group-hover:text-accent">
-                        {PROJECT_MAP[p.projectId]?.title ?? p.projectId}
+                        {state.catalog.projects.find((x) => x.id === p.projectId)?.title ?? p.projectId}
                       </span>
                       <span className="shrink-0 text-xs text-muted">{p.requirements.length} requirements verified</span>
                     </Link>

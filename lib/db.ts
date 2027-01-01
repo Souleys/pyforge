@@ -48,6 +48,12 @@ const PRIMARY_KEYS: Record<string, string[]> = {
   boss_attempts: ["id"],
   activity_days: ["user_id", "day"],
   api_keys: ["user_id"],
+  password_resets: ["token_hash"],
+  rate_limits: ["id"],
+  mistake_reviews: ["id"],
+  project_workspaces: ["user_id", "project_id"],
+  review_attempts: ["id"],
+  email_verifications: ["token_hash"],
 };
 
 const TABLES = new Set(Object.keys(PRIMARY_KEYS));
@@ -96,7 +102,12 @@ CREATE TABLE IF NOT EXISTS users (
   email TEXT UNIQUE NOT NULL,
   name TEXT NOT NULL,
   password_hash TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  portfolio_slug TEXT NOT NULL DEFAULT '',
+  portfolio_public INTEGER NOT NULL DEFAULT 0,
+  placement_level INTEGER NOT NULL DEFAULT 0,
+  onboarding_done INTEGER NOT NULL DEFAULT 0,
+  email_verified INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
@@ -114,7 +125,10 @@ CREATE TABLE IF NOT EXISTS preferences (
   session_minutes INTEGER NOT NULL DEFAULT 25,
   theme TEXT NOT NULL DEFAULT 'dark',
   read_aloud_voice TEXT NOT NULL DEFAULT '',
-  read_aloud_rate REAL NOT NULL DEFAULT 1
+  read_aloud_rate REAL NOT NULL DEFAULT 1,
+  streak_freezes INTEGER NOT NULL DEFAULT 1,
+  streak_freeze_day TEXT NOT NULL DEFAULT '',
+  streak_frozen_days TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS lesson_progress (
   user_id TEXT NOT NULL,
@@ -263,6 +277,55 @@ CREATE TABLE IF NOT EXISTS api_keys (
   provider TEXT NOT NULL DEFAULT 'openai',
   updated_at INTEGER NOT NULL
 );
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS rate_limits (
+  id TEXT PRIMARY KEY,
+  count INTEGER NOT NULL,
+  reset_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS mistake_reviews (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  lesson_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  item_id TEXT NOT NULL,
+  prompt TEXT NOT NULL DEFAULT '',
+  due_at INTEGER NOT NULL,
+  reps INTEGER NOT NULL DEFAULT 0,
+  resolved INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS project_workspaces (
+  user_id TEXT NOT NULL,
+  project_id TEXT NOT NULL,
+  files_json TEXT NOT NULL DEFAULT '{}',
+  last_check_json TEXT NOT NULL DEFAULT '{}',
+  checks_passed INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, project_id)
+);
+CREATE TABLE IF NOT EXISTS email_verifications (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS review_attempts (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id TEXT NOT NULL,
+  lesson_id TEXT NOT NULL,
+  score INTEGER NOT NULL,
+  total INTEGER NOT NULL,
+  detail_json TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL
+);
 `;
 
 declare global {
@@ -290,6 +353,15 @@ async function getSqlite(): Promise<DatabaseSync> {
         db.exec("ALTER TABLE api_keys ADD COLUMN provider TEXT NOT NULL DEFAULT 'openai'");
         db.exec("UPDATE api_keys SET provider = 'google' WHERE api_key LIKE 'AIza%' OR api_key LIKE 'AQ.%'");
       }
+      const userCols = (db.prepare("PRAGMA table_info(users)").all() as { name: string }[]).map((c) => c.name);
+      if (!userCols.includes("portfolio_slug")) db.exec("ALTER TABLE users ADD COLUMN portfolio_slug TEXT NOT NULL DEFAULT ''");
+      if (!userCols.includes("portfolio_public")) db.exec("ALTER TABLE users ADD COLUMN portfolio_public INTEGER NOT NULL DEFAULT 0");
+      if (!userCols.includes("placement_level")) db.exec("ALTER TABLE users ADD COLUMN placement_level INTEGER NOT NULL DEFAULT 0");
+      if (!userCols.includes("onboarding_done")) db.exec("ALTER TABLE users ADD COLUMN onboarding_done INTEGER NOT NULL DEFAULT 0");
+      if (!userCols.includes("email_verified")) db.exec("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1");
+      if (!prefCols.includes("streak_freezes")) db.exec("ALTER TABLE preferences ADD COLUMN streak_freezes INTEGER NOT NULL DEFAULT 1");
+      if (!prefCols.includes("streak_freeze_day")) db.exec("ALTER TABLE preferences ADD COLUMN streak_freeze_day TEXT NOT NULL DEFAULT ''");
+      if (!prefCols.includes("streak_frozen_days")) db.exec("ALTER TABLE preferences ADD COLUMN streak_frozen_days TEXT NOT NULL DEFAULT ''");
       return db;
     })();
   }

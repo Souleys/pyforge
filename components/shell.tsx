@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
   LayoutDashboard, Map, RefreshCw, Target, FolderKanban, Briefcase, TerminalSquare, User, Flame, Zap,
-  LogOut, Menu, X, Code2,
+  LogOut, Menu, X, Code2, Bot,
 } from "lucide-react";
 import { useApp } from "./app-context";
 import ThemePicker from "./theme-picker";
@@ -26,6 +26,15 @@ const NAV = [
 // Phones get a fixed tab bar with the most-used pages. Everything stays in the menu.
 const TAB_HREFS = ["/dashboard", "/learn", "/review", "/quests", "/profile"];
 const TABS = NAV.filter((item) => TAB_HREFS.includes(item.href));
+
+function TutorHeaderButton() {
+  const { tutor } = useApp();
+  return (
+    <button type="button" className="btn-soft rounded-lg px-2 py-1.5 text-xs" onClick={() => tutor.setOpen(true)} aria-label="Open the tutor">
+      <Bot size={15} /> Tutor
+    </button>
+  );
+}
 
 export default function Shell({ children }: { children: React.ReactNode }) {
   const { state, loading, error, refresh, logout } = useApp();
@@ -166,6 +175,7 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </Link>
         <div className="flex items-center gap-2">
           <span className="flex items-center gap-1 text-xs text-muted"><Zap size={13} className="text-gold" /> {state.xp.toLocaleString()}</span>
+          <TutorHeaderButton />
           <button type="button" className="btn-ghost rounded-lg p-2" onClick={() => setMenuOpen(true)} aria-label="Open navigation menu">
             <Menu size={20} />
           </button>

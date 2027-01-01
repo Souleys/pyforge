@@ -1,18 +1,7 @@
-// Small in-memory fixed-window rate limiter. The app runs as one Node process
-// with a local SQLite file, so memory is enough. Limits reset on restart.
+// Fixed-window rate limiter stored in the rate_limits table, so limits hold
+// across server instances. Local SQLite and hosted Supabase use the same table.
 
-type Bucket = { count: number; resetAt: number };
-type Store = Map<string, Bucket>;
-
-declare global {
-  // eslint-disable-next-line no-var
-  var __pyforgeRateLimits: Store | undefined;
-}
-
-function store(): Store {
-  if (!globalThis.__pyforgeRateLimits) globalThis.__pyforgeRateLimits = new Map();
-  return globalThis.__pyforgeRateLimits;
-}
+import { dbGet, dbRemove, dbUpsert, eq } from "./db";
 
 export type RateLimitResult = {
   allowed: boolean;
@@ -23,33 +12,27 @@ export type RateLimitResult = {
 };
 
 /** Count one request for this name and key. Returns whether it is allowed. */
-export function rateLimit(name: string, key: string, limit: number, windowMs: number): RateLimitResult {
+export async function rateLimit(name: string, key: string, limit: number, windowMs: number): Promise<RateLimitResult> {
   const now = Date.now();
-  const s = store();
-  if (s.size > 5000) {
-    for (const [k, b] of s) if (b.resetAt <= now) s.delete(k);
-  }
-  const id = `${name}:${key}`;
-  let bucket = s.get(id);
-  if (!bucket || bucket.resetAt <= now) {
-    bucket = { count: 0, resetAt: now + windowMs };
-    s.set(id, bucket);
-  }
-  bucket.count += 1;
-  const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
-  if (bucket.count > limit) {
-    return { allowed: false, limit, remaining: 0, retryAfterSec };
-  }
-  return { allowed: true, limit, remaining: limit - bucket.count, retryAfterSec };
+  const id = `${name}:${key}`.slice(0, 300);
+  const row = await dbGet<{ count?: number; reset_at?: number }>("rate_limits", [eq("id", id)]);
+  const resetAt = Number(row?.reset_at ?? 0);
+  const fresh = !row || resetAt <= now;
+  const count = fresh ? 1 : Number(row?.count ?? 0) + 1;
+  const nextReset = fresh ? now + windowMs : resetAt;
+  await dbUpsert("rate_limits", { id, count, reset_at: nextReset }, ["id"]);
+  const retryAfterSec = Math.max(1, Math.ceil((nextReset - now) / 1000));
+  if (count > limit) return { allowed: false, limit, remaining: 0, retryAfterSec };
+  return { allowed: true, limit, remaining: Math.max(0, limit - count), retryAfterSec };
 }
 
 /** Clear one bucket. Used after a successful sign-in so it does not count against the user. */
-export function resetRateLimit(name: string, key: string): void {
-  store().delete(`${name}:${key}`);
+export async function resetRateLimit(name: string, key: string): Promise<void> {
+  await dbRemove("rate_limits", [eq("id", `${name}:${key}`.slice(0, 300))]);
 }
 
-export function resetAllRateLimits(): void {
-  store().clear();
+export async function resetAllRateLimits(): Promise<void> {
+  await dbRemove("rate_limits", []);
 }
 
 /** Best-effort client address from common proxy headers, or "local". */

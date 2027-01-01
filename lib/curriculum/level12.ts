@@ -11,7 +11,7 @@ export const level12Lessons: Lesson[] = [
     minutes: 22,
     xp: 65,
     concepts: ["job descriptions", "skills gap", "github portfolio", "resume", "project presentation"],
-    prerequisites: ["l10-2"],
+    prerequisites: ["l10-6"],
     objectives: [
       "Read a job description and map its requirements to concrete skills.",
       "Identify your gaps and plan to close them.",

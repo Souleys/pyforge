@@ -32,12 +32,14 @@ async function main() {
 
   // 1. Rate limit allows the limit, blocks the next call, and reset clears it.
   for (let i = 0; i < 3; i++) {
-    check(rateLimit("t", "k", 3, 60000).allowed, `attempt ${i + 1} must be allowed`);
+    check((await rateLimit("t", "k", 3, 60000)).allowed, `attempt ${i + 1} must be allowed`);
   }
-  const blocked = rateLimit("t", "k", 3, 60000);
+  const blocked = await rateLimit("t", "k", 3, 60000);
   check(!blocked.allowed && blocked.retryAfterSec > 0, "4th attempt must be blocked with retryAfter");
-  resetRateLimit("t", "k");
-  check(rateLimit("t", "k", 3, 60000).allowed, "reset must clear the limit");
+  await resetRateLimit("t", "k");
+  check((await rateLimit("t", "k", 3, 60000)).allowed, "reset must clear the limit");
+  const stored = await dbGet<{ count?: number }>("rate_limits", [eq("id", "t:k")]);
+  check(Number(stored?.count ?? 0) === 1, "rate limit count must be stored in rate_limits");
 
   // 2. Encryption round trip with the generated local secret file.
   const plain = "sk-test-secret-value-1234567890";

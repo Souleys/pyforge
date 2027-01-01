@@ -11,6 +11,9 @@ import { level8Lessons } from "./level8";
 import { level9Lessons } from "./level9";
 import { level10Lessons } from "./level10";
 import { level12Lessons } from "./level12";
+import { extraLessons } from "./level-extra";
+import { extraLessonsMore } from "./level-extra-more";
+import { extraLessonsRest } from "./level-extra-rest";
 
 export { LEVELS, LEVEL_MAP };
 export { PROJECTS, PROJECT_MAP, buildProject } from "./projects";
@@ -31,6 +34,9 @@ export const ALL_LESSONS: Lesson[] = [
   ...level9Lessons,
   ...level10Lessons,
   ...level12Lessons,
+  ...extraLessons,
+  ...extraLessonsMore,
+  ...extraLessonsRest,
 ].sort((a, b) => (a.level === b.level ? a.order - b.order : a.level - b.level));
 
 export const LESSON_MAP: Record<string, Lesson> = Object.fromEntries(ALL_LESSONS.map((l) => [l.id, l]));

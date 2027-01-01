@@ -4,12 +4,13 @@ import Link from "next/link";
 import { Check, Lock, FolderKanban, Clock, Zap, ArrowRight, Rocket } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { PageLoader, Pill, ProgressBar } from "@/components/ui";
-import { PROJECTS, LEVELS } from "@/lib/curriculum";
+import { LEVELS } from "@/lib/curriculum/levels";
 
 export default function ProjectsPage() {
   const { state } = useApp();
   if (!state) return <PageLoader />;
 
+  const PROJECTS = state.catalog.projects;
   const levels = [...new Set(PROJECTS.map((p) => p.level))].sort((a, b) => a - b);
   const completed = Object.values(state.projects).filter((p) => p.status === "completed");
 
@@ -50,7 +51,7 @@ export default function ProjectsPage() {
               {list.map((p) => {
                 const prog = state.projects[p.id];
                 const msDone = prog?.milestones.length ?? 0;
-                const msTotal = p.milestones.length;
+                const msTotal = p.milestoneCount;
                 const reqDone = prog?.requirements.length ?? 0;
                 return (
                   <Link
@@ -85,7 +86,7 @@ export default function ProjectsPage() {
                     {prog?.unlocked && (
                       <div className="mt-3">
                         <div className="mb-1 flex justify-between text-[11px] text-muted">
-                          <span>Milestones {msDone}/{msTotal} · Requirements verified {reqDone}/{p.requirements.length}</span>
+                          <span>Milestones {msDone}/{msTotal} · Requirements verified {reqDone}/{p.requirementCount}</span>
                           {prog.status === "completed" && <span>Evaluation {prog.score}%</span>}
                         </div>
                         <ProgressBar value={(msDone / Math.max(1, msTotal)) * 100} tone={prog.status === "completed" ? "success" : "accent"} />

@@ -206,6 +206,11 @@ export default function ApiKeyPanel() {
             read-aloud voice use this key. Your key is stored on your account and is never shown in full again. Without a key, the
             app uses the built-in rule-based tutor, the interview rubric and the free browser voice.
           </p>
+          <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs text-muted">
+            <li>Open Google AI Studio and create a free API key.</li>
+            <li>Paste it here and leave the provider on Google AI Studio (Gemini).</li>
+            <li>Press Test key. Code review and project feedback use only your saved key.</li>
+          </ol>
         </div>
         <button type="button" onClick={openDialog} className="btn-primary shrink-0">
           <KeyRound size={15} /> {userConfigured ? "Replace key" : "Set API key"}

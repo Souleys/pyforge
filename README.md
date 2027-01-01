@@ -33,7 +33,7 @@ npm run build && npm start
 
 ## What is included
 
-- **39 lessons across 12 stages** (`lib/curriculum/level*.ts`), every lesson following the 7-stage
+- **47 lessons across 12 stages** (`lib/curriculum/level*.ts` and `level-extra.ts`), every lesson following the 7-stage
   teaching method: Explain → Demonstrate → Guided practice → Independent practice → Knowledge check →
   Reinforcement (remediation + easier exercise) → Progression.
 - **39 quizzes / 135 graded exercises** (guided, independent, easier, boss challenges, side quests)
@@ -154,4 +154,5 @@ copyright notice and license text with it.
 - Sign-in, registration and password-change requests are rate limited in memory per server process.
   Limits reset when the server restarts. Passwords can be changed in Profile; a change signs out
   other devices.
-- XP, mastery and readiness values are server-computed from recorded evidence in SQLite.
+- XP, mastery and readiness values are server-computed from recorded evidence. Quizzes are graded on the server. Coding checks are re-run on the server with Pyodide; the browser still runs Python for practice. Hidden tests, quiz answers and solutions are not shipped to the page.
+- Password reset needs `APP_URL`, `MAIL_FROM` and either `BREVO_API_KEY` or `RESEND_API_KEY`. Apply `supabase/migrations/20270101_review_features.sql` on the hosted database before using the new tables.

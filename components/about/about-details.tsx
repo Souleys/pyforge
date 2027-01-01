@@ -33,7 +33,7 @@ export function AboutDetails() {
         </DetailRow>
         <DetailRow label="Good to know">
           <p className="text-lg leading-relaxed text-pretty">
-            {"A database is not in place yet, so the hosted version won't reliably save your progress. If you'd like to host Pyforge locally, there are instructions on the "}
+            {"Progress is saved to your account on the hosted app. If you'd like to host PyForge locally, there are instructions on the "}
             <a
               href={PYFORGE_REPO_URL}
               target="_blank"

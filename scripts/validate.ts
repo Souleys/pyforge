@@ -13,6 +13,7 @@ import {
   LEVELS,
 } from "../lib/curriculum";
 import type { Exercise, TestCase } from "../lib/curriculum/types";
+import { recallForLesson } from "../lib/curriculum/recall";
 
 const failures: string[] = [];
 const notes: string[] = [];
@@ -49,6 +50,10 @@ async function main() {
     }
     if (!l.explain.length || !l.examples.length || !l.guided || !l.independent || l.quiz.length < 3) {
       failures.push(`${l.id}: missing scaffold stages`);
+    }
+    if (["l9-3", "l9-4", "l10-3", "l10-4", "l10-5", "l10-6", "l12-3", "l12-4"].includes(l.id)) {
+      if (l.explain.length < 1 || l.examples.length < 1 || l.quiz.length < 4) failures.push(`${l.id}: new lesson is too thin`);
+      if (!l.independent.tests.some((t) => t.hidden)) failures.push(`${l.id}: independent exercise needs a hidden test`);
     }
   }
   for (const p of PROJECTS) {
@@ -113,6 +118,14 @@ async function main() {
     checkExercise(`${l.id} guided`, l.guided);
     checkExercise(`${l.id} independent`, l.independent);
     checkExercise(`${l.id} easier`, l.remediation.easier, false);
+    const recall = recallForLesson(l.id);
+    if (!recall) failures.push(`${l.id}: missing recall task`);
+    else {
+      checkExercise(`${l.id} recall`, recall.coding, false);
+      if (!recall.blanks.length || recall.blanks.some((b) => !b.accepted.length || !b.code.includes("____"))) {
+        failures.push(`${l.id}: recall blank is incomplete`);
+      }
+    }
   }
   for (const b of BOSSES) checkExercise(`${b.id} challenge`, b.challenge);
   for (const s of SIDE_QUESTS) checkExercise(`${s.id} challenge`, s.challenge);
