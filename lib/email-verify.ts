@@ -15,7 +15,8 @@ export async function issueVerification(userId: string, email: string, req: Requ
   const link = `${appOrigin(req)}/verify-email?token=${token}`;
   const text = `Confirm your PyForge email within 48 hours:\n\n${link}\n`;
   if (mailConfigured()) {
-    await sendMail(email, "Confirm your PyForge email", text);
+    const sent = await sendMail(email, "Confirm your PyForge email", text);
+    if (!sent) console.error("Verification email was not sent");
   } else {
     console.info("Email verification link (mail is not configured):", link);
   }

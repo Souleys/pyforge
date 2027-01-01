@@ -155,4 +155,4 @@ copyright notice and license text with it.
   Limits reset when the server restarts. Passwords can be changed in Profile; a change signs out
   other devices.
 - XP, mastery and readiness values are server-computed from recorded evidence. Quizzes are graded on the server. Coding checks are re-run on the server with Pyodide; the browser still runs Python for practice. Hidden tests, quiz answers and solutions are not shipped to the page.
-- Password reset needs `APP_URL`, `MAIL_FROM` and either `BREVO_API_KEY` or `RESEND_API_KEY`. Apply `supabase/migrations/20270101_review_features.sql` on the hosted database before using the new tables.
+- Password reset and email verification need `APP_URL`, `MAIL_FROM` and either `BREVO_API_KEY` or `RESEND_API_KEY`. `MAIL_FROM` must be a sender verified in Brevo. A rejected send is logged with the provider status and response body. Apply `supabase/migrations/20270101_review_features.sql` and `supabase/migrations/20270102_verify_streak.sql` on the hosted database before using the new tables.
