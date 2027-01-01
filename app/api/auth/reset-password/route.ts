@@ -4,7 +4,7 @@ import { dbGet, dbRemove, dbUpdate, eq, nowMs } from "@/lib/db";
 import { clientIp, rateLimit, tooManyRequests, waitText } from "@/lib/rate-limit";
 
 export async function POST(req: Request) {
-  const limit = rateLimit("reset-ip", clientIp(req), 10, 15 * 60 * 1000);
+  const limit = await rateLimit("reset-ip", clientIp(req), 10, 15 * 60 * 1000);
   if (!limit.allowed) return tooManyRequests(limit, `Too many attempts. Try again in ${waitText(limit.retryAfterSec)}.`);
   let body: Record<string, unknown>;
   try {

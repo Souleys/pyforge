@@ -10,7 +10,7 @@ export async function POST(req: Request) {
   const user = await requireApiUser();
   if (isResponse(user)) return user;
 
-  const limit = rateLimit("change-password", user.id, CHANGE_LIMIT, CHANGE_WINDOW_MS);
+  const limit = await rateLimit("change-password", user.id, CHANGE_LIMIT, CHANGE_WINDOW_MS);
   if (!limit.allowed) {
     return tooManyRequests(limit, `Too many password attempts. Try again in ${waitText(limit.retryAfterSec)}.`);
   }
@@ -39,7 +39,7 @@ export async function POST(req: Request) {
   }
 
   // All old sessions are gone. Give this device a fresh session token.
-  resetRateLimit("change-password", user.id);
+  await resetRateLimit("change-password", user.id);
   const token = await createSession(user.id);
   await setSessionCookie(token);
   return Response.json({ ok: true, message: "Password changed. Other devices are signed out." });

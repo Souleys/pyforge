@@ -15,6 +15,7 @@ export type UserRow = {
   portfolio_public?: number;
   placement_level?: number;
   onboarding_done?: number;
+  email_verified?: number;
 };
 
 export function hashPassword(password: string): string {
@@ -41,6 +42,7 @@ export async function createUser(email: string, name: string, password: string):
     name: name.trim(),
     password_hash: hashPassword(password),
     created_at: now,
+    email_verified: 0,
   });
   await dbInsert("preferences", { user_id: id });
   const user = await dbGet<UserRow>("users", [eq("id", id)]);

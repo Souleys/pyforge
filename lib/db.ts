@@ -53,6 +53,7 @@ const PRIMARY_KEYS: Record<string, string[]> = {
   mistake_reviews: ["id"],
   project_workspaces: ["user_id", "project_id"],
   review_attempts: ["id"],
+  email_verifications: ["token_hash"],
 };
 
 const TABLES = new Set(Object.keys(PRIMARY_KEYS));
@@ -105,7 +106,8 @@ CREATE TABLE IF NOT EXISTS users (
   portfolio_slug TEXT NOT NULL DEFAULT '',
   portfolio_public INTEGER NOT NULL DEFAULT 0,
   placement_level INTEGER NOT NULL DEFAULT 0,
-  onboarding_done INTEGER NOT NULL DEFAULT 0
+  onboarding_done INTEGER NOT NULL DEFAULT 0,
+  email_verified INTEGER NOT NULL DEFAULT 1
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
@@ -125,7 +127,8 @@ CREATE TABLE IF NOT EXISTS preferences (
   read_aloud_voice TEXT NOT NULL DEFAULT '',
   read_aloud_rate REAL NOT NULL DEFAULT 1,
   streak_freezes INTEGER NOT NULL DEFAULT 1,
-  streak_freeze_day TEXT NOT NULL DEFAULT ''
+  streak_freeze_day TEXT NOT NULL DEFAULT '',
+  streak_frozen_days TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS lesson_progress (
   user_id TEXT NOT NULL,
@@ -307,6 +310,13 @@ CREATE TABLE IF NOT EXISTS project_workspaces (
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, project_id)
 );
+CREATE TABLE IF NOT EXISTS email_verifications (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at INTEGER,
+  created_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS review_attempts (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT NOT NULL,
@@ -348,8 +358,10 @@ async function getSqlite(): Promise<DatabaseSync> {
       if (!userCols.includes("portfolio_public")) db.exec("ALTER TABLE users ADD COLUMN portfolio_public INTEGER NOT NULL DEFAULT 0");
       if (!userCols.includes("placement_level")) db.exec("ALTER TABLE users ADD COLUMN placement_level INTEGER NOT NULL DEFAULT 0");
       if (!userCols.includes("onboarding_done")) db.exec("ALTER TABLE users ADD COLUMN onboarding_done INTEGER NOT NULL DEFAULT 0");
+      if (!userCols.includes("email_verified")) db.exec("ALTER TABLE users ADD COLUMN email_verified INTEGER NOT NULL DEFAULT 1");
       if (!prefCols.includes("streak_freezes")) db.exec("ALTER TABLE preferences ADD COLUMN streak_freezes INTEGER NOT NULL DEFAULT 1");
       if (!prefCols.includes("streak_freeze_day")) db.exec("ALTER TABLE preferences ADD COLUMN streak_freeze_day TEXT NOT NULL DEFAULT ''");
+      if (!prefCols.includes("streak_frozen_days")) db.exec("ALTER TABLE preferences ADD COLUMN streak_frozen_days TEXT NOT NULL DEFAULT ''");
       return db;
     })();
   }

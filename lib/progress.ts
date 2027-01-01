@@ -20,6 +20,7 @@ import { listQuests } from "./quests";
 import { gradePython, publicTestResults } from "./grade-python";
 import { gradeQuiz } from "./grade-quiz";
 import { dueMistakes, recordMistakes } from "./mistakes";
+import { applyStreakFreeze } from "./streak-freeze";
 import { catalogPayload } from "./public-content";
 import { computeCareer } from "./career";
 import type {
@@ -546,7 +547,21 @@ export async function getState(userId: string): Promise<StateView> {
     interviewRows,
     hasReport: reportRows.length > 0,
   });
-  const streak = streakInfoFromDays(activityDaysFromRows(activityRows));
+  const activityDays = activityDaysFromRows(activityRows);
+  const prefRow = await dbGet<Row>("preferences", [eq("user_id", userId)]);
+  const frozenStored = String(prefRow?.streak_frozen_days ?? "")
+    .split(",")
+    .map((d) => d.trim())
+    .filter(Boolean);
+  const freeze = applyStreakFreeze(activityDays, Number(prefRow?.streak_freezes ?? 1), frozenStored, dayKey());
+  if (freeze.consumed) {
+    await dbUpdate(
+      "preferences",
+      [eq("user_id", userId)],
+      { streak_freezes: freeze.freezesLeft, streak_frozen_days: freeze.frozenDays.join(","), streak_freeze_day: freeze.frozenDays.at(-1) ?? "" }
+    );
+  }
+  const streak = streakInfoFromDays(freeze.days);
   const quests = await listQuests(userId, prefs, {
     xpRows: xpEventRows,
     attemptRows,
@@ -665,7 +680,13 @@ export async function getState(userId: string): Promise<StateView> {
   const reportRow = reportRows[0];
 
   return {
-    user: { id: String(userRow.id), name: String(userRow.name), email: String(userRow.email), createdAt: Number(userRow.created_at) },
+    user: {
+      id: String(userRow.id),
+      name: String(userRow.name),
+      email: String(userRow.email),
+      createdAt: Number(userRow.created_at),
+      emailVerified: Number(userRow.email_verified ?? 1) === 1,
+    },
     prefs,
     xp,
     rank,
@@ -707,7 +728,7 @@ export async function getState(userId: string): Promise<StateView> {
       return { lessons: cat.lessons, projects: cat.projects, bosses: cat.bosses, sides: cat.sides };
     })(),
     dueMistakes: await dueMistakes(userId),
-    streakFreezes: prefs.streakFreezes ?? 1,
+    streakFreezes: freeze.consumed ? freeze.freezesLeft : (prefs.streakFreezes ?? 1),
     portfolioSlug: String(userRow.portfolio_slug ?? ""),
     portfolioPublic: Number(userRow.portfolio_public ?? 0) === 1,
     placementLevel: Number(userRow.placement_level ?? 0),

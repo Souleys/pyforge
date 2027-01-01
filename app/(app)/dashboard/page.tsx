@@ -59,6 +59,23 @@ export default function DashboardPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-8">
+      {!state.user.emailVerified && (
+        <section className="card p-4 text-sm">
+          <div className="font-semibold">Confirm your email</div>
+          <p className="mt-1 text-muted">Your account works now. Confirm the email when you can, so password reset can reach you.</p>
+          <button
+            type="button"
+            className="btn-soft mt-3 text-sm"
+            onClick={async () => {
+              const res = await fetch("/api/auth/resend-verification", { method: "POST" });
+              const data = await res.json().catch(() => ({}));
+              window.alert(String(data.message ?? data.error ?? "Verification requested."));
+            }}
+          >
+            Resend verification link
+          </button>
+        </section>
+      )}
       {!state.onboardingDone && (
         <section className="card p-4 text-sm">
           <div className="font-semibold">New here, or already know some Python?</div>

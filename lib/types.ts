@@ -136,7 +136,7 @@ export type CareerView = {
 };
 
 export type StateView = {
-  user: { id: string; name: string; email: string; createdAt: number };
+  user: { id: string; name: string; email: string; createdAt: number; emailVerified: boolean };
   prefs: PreferencesView;
   xp: number;
   rank: RankView;

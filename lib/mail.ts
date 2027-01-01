@@ -1,5 +1,6 @@
-// Optional outbound mail. Password reset works only when a sender is configured.
-// Supported: BREVO_API_KEY or RESEND_API_KEY, plus MAIL_FROM.
+// Optional outbound mail for password reset and email verification.
+// Preferred sender: BREVO_API_KEY + MAIL_FROM. RESEND_API_KEY is an alternative.
+// APP_URL is the public origin used in the links.
 
 export function mailConfigured(): boolean {
   return Boolean((process.env.BREVO_API_KEY || process.env.RESEND_API_KEY || "").trim() && (process.env.MAIL_FROM || "").trim());

@@ -6,7 +6,7 @@ import { clientIp, rateLimit, tooManyRequests, waitText } from "@/lib/rate-limit
 
 export async function POST(req: Request) {
   const ip = clientIp(req);
-  const limit = rateLimit("forgot-ip", ip, 8, 15 * 60 * 1000);
+  const limit = await rateLimit("forgot-ip", ip, 8, 15 * 60 * 1000);
   if (!limit.allowed) return tooManyRequests(limit, `Too many reset requests. Try again in ${waitText(limit.retryAfterSec)}.`);
   let body: Record<string, unknown>;
   try {

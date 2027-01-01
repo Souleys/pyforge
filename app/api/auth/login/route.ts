@@ -8,7 +8,7 @@ const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
 export async function POST(req: Request) {
   const ip = clientIp(req);
-  const byIp = rateLimit("login-ip", ip, LOGIN_IP_LIMIT, LOGIN_WINDOW_MS);
+  const byIp = await rateLimit("login-ip", ip, LOGIN_IP_LIMIT, LOGIN_WINDOW_MS);
   if (!byIp.allowed) {
     return tooManyRequests(byIp, `Too many sign-in attempts. Try again in ${waitText(byIp.retryAfterSec)}.`);
   }
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   const password = String(body.password ?? "");
   if (!email || !password) return Response.json({ error: "Email and password are required." }, { status: 400 });
 
-  const byAccount = rateLimit("login-account", email, LOGIN_ACCOUNT_LIMIT, LOGIN_WINDOW_MS);
+  const byAccount = await rateLimit("login-account", email, LOGIN_ACCOUNT_LIMIT, LOGIN_WINDOW_MS);
   if (!byAccount.allowed) {
     return tooManyRequests(byAccount, `Too many sign-in attempts for this email. Try again in ${waitText(byAccount.retryAfterSec)}.`);
   }
@@ -34,8 +34,8 @@ export async function POST(req: Request) {
   }
 
   // A successful sign-in clears the counters for this IP and email.
-  resetRateLimit("login-account", email);
-  resetRateLimit("login-ip", ip);
+  await resetRateLimit("login-account", email);
+  await resetRateLimit("login-ip", ip);
 
   const token = await createSession(user.id);
   await setSessionCookie(token);

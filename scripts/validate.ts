@@ -51,6 +51,10 @@ async function main() {
     if (!l.explain.length || !l.examples.length || !l.guided || !l.independent || l.quiz.length < 3) {
       failures.push(`${l.id}: missing scaffold stages`);
     }
+    if (["l9-3", "l9-4", "l10-3", "l10-4", "l10-5", "l10-6", "l12-3", "l12-4"].includes(l.id)) {
+      if (l.explain.length < 1 || l.examples.length < 1 || l.quiz.length < 4) failures.push(`${l.id}: new lesson is too thin`);
+      if (!l.independent.tests.some((t) => t.hidden)) failures.push(`${l.id}: independent exercise needs a hidden test`);
+    }
   }
   for (const p of PROJECTS) {
     for (const req of p.requires) if (!ids.has(req)) failures.push(`project ${p.id}: unknown lesson requirement ${req}`);
