@@ -16,6 +16,7 @@ export type KokoroProgress = {
 };
 
 export type KokoroReady = { device: "webgpu" | "wasm"; dtype: string };
+export let lastKokoroClip: { device: string; dtype: string; sampleRate: number } | null = null;
 
 type Pending = {
   resolve: (wav: ArrayBuffer) => void;
@@ -68,6 +69,7 @@ function ensureWorker(): Worker {
       message?: string;
       device?: "webgpu" | "wasm";
       dtype?: string;
+      sampleRate?: number;
       status?: string;
       file?: string;
       loaded?: number;
@@ -90,6 +92,14 @@ function ensureWorker(): Worker {
       return;
     }
     if (data?.type === "audio" && typeof data.id === "number" && data.wav) {
+      lastKokoroClip = {
+        device: data.device === "webgpu" ? "webgpu" : "wasm",
+        dtype: String(data.dtype ?? "q8"),
+        sampleRate: Number(data.sampleRate ?? 24000),
+      };
+      if (ready && (ready.device !== lastKokoroClip.device || ready.dtype !== lastKokoroClip.dtype)) {
+        ready = { device: lastKokoroClip.device === "webgpu" ? "webgpu" : "wasm", dtype: lastKokoroClip.dtype };
+      }
       const entry = pending.get(data.id);
       pending.delete(data.id);
       entry?.resolve(data.wav);

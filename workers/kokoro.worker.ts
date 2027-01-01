@@ -2,7 +2,8 @@
 /// <reference lib="webworker" />
 
 import { KokoroTTS } from "kokoro-js";
-import { KOKORO_DTYPE, KOKORO_MODEL_ID, type KokoroVoiceId } from "../lib/kokoro";
+import { encodePcm16Wav, inspectKokoroAudio } from "../lib/kokoro-audio";
+import { KOKORO_MODEL_ID, type KokoroVoiceId } from "../lib/kokoro";
 
 type LoadMessage = { type: "load" };
 type GenerateMessage = { type: "generate"; id: number; text: string; voice: KokoroVoiceId; speed: number };
@@ -19,18 +20,9 @@ type ProgressInfo = {
 
 let tts: KokoroTTS | null = null;
 let loadPromise: Promise<KokoroTTS> | null = null;
-let deviceUsed: "webgpu" | "wasm" = "wasm";
+const deviceUsed = "wasm" as const;
+const dtypeUsed = "q8" as const;
 let cancelled = new Set<number>();
-
-async function hasWebGPU(): Promise<boolean> {
-  try {
-    const gpu = (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<unknown> } }).gpu;
-    if (!gpu) return false;
-    return Boolean(await gpu.requestAdapter());
-  } catch {
-    return false;
-  }
-}
 
 function postProgress(info: ProgressInfo) {
   const loaded = typeof info.loaded === "number" ? info.loaded : 0;
@@ -51,30 +43,22 @@ function postProgress(info: ProgressInfo) {
   });
 }
 
-async function loadModel(): Promise<KokoroTTS> {
-  if (tts) return tts;
-  if (loadPromise) return loadPromise;
+async function loadModel(forceReload = false): Promise<KokoroTTS> {
+  if (tts && !forceReload) return tts;
+  if (loadPromise && !forceReload) return loadPromise;
+  if (forceReload) {
+    tts = null;
+    loadPromise = null;
+  }
   loadPromise = (async () => {
-    const progress_callback = (info: ProgressInfo) => postProgress(info);
-    if (await hasWebGPU()) {
-      try {
-        tts = await KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
-          dtype: KOKORO_DTYPE,
-          device: "webgpu",
-          progress_callback,
-        });
-        deviceUsed = "webgpu";
-        return tts;
-      } catch (err) {
-        console.warn("Kokoro WebGPU load failed, falling back to WASM", err);
-      }
-    }
+    // WASM q8 is the path that transcribed as English on production.
+    // WebGPU is skipped: q8 on WebGPU is unsupported by kokoro-js, and
+    // Android/Windows WebGPU has produced corrupted Kokoro audio.
     tts = await KokoroTTS.from_pretrained(KOKORO_MODEL_ID, {
-      dtype: KOKORO_DTYPE,
-      device: "wasm",
-      progress_callback,
+      dtype: dtypeUsed,
+      device: deviceUsed,
+      progress_callback: (info: ProgressInfo) => postProgress(info),
     });
-    deviceUsed = "wasm";
     return tts;
   })();
   try {
@@ -84,6 +68,20 @@ async function loadModel(): Promise<KokoroTTS> {
     tts = null;
     throw err;
   }
+}
+
+async function synthesize(text: string, voice: KokoroVoiceId, speed: number) {
+  let model = await loadModel();
+  let audio = await model.generate(text, { voice, speed });
+  let health = inspectKokoroAudio(audio.audio, text);
+  if (!health.ok) {
+    console.warn("Kokoro audio failed the health check, reloading WASM q8", health);
+    model = await loadModel(true);
+    audio = await model.generate(text, { voice, speed });
+    health = inspectKokoroAudio(audio.audio, text);
+  }
+  if (!health.ok) throw new Error(`Kokoro produced unusable audio (${health.reason}).`);
+  return audio;
 }
 
 self.onmessage = async (event: MessageEvent<InMessage>) => {
@@ -98,7 +96,7 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
   if (message.type === "load") {
     try {
       await loadModel();
-      self.postMessage({ type: "ready", device: deviceUsed, dtype: KOKORO_DTYPE });
+      self.postMessage({ type: "ready", device: deviceUsed, dtype: dtypeUsed });
     } catch (err) {
       const detail = err instanceof Error ? err.message : "Could not load the Kokoro voice.";
       self.postMessage({ type: "error", message: detail });
@@ -110,18 +108,20 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
     const { id, text, voice, speed } = message;
     cancelled.delete(id);
     try {
-      const model = await loadModel();
       if (cancelled.has(id)) {
         self.postMessage({ type: "cancelled", id });
         return;
       }
-      const audio = await model.generate(text, { voice, speed });
+      const audio = await synthesize(text, voice, speed);
       if (cancelled.has(id)) {
         self.postMessage({ type: "cancelled", id });
         return;
       }
-      const wav = audio.toWav();
-      self.postMessage({ type: "audio", id, wav, sampleRate: audio.sampling_rate }, [wav]);
+      const wav = encodePcm16Wav(audio.audio, audio.sampling_rate || 24000);
+      self.postMessage(
+        { type: "audio", id, wav, sampleRate: audio.sampling_rate || 24000, device: deviceUsed, dtype: dtypeUsed },
+        [wav]
+      );
     } catch (err) {
       if (cancelled.has(id)) {
         self.postMessage({ type: "cancelled", id });
