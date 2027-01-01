@@ -408,7 +408,10 @@ export async function getState(userId: string): Promise<StateView> {
     order: [{ col: "created_at", asc: false }],
     limit: 1,
   });
-  const questsPromise = prefsPromise.then((p) => listQuests(userId, p));
+  const questsPromise = (async () => {
+    const [p, lessonsLoaded, activityLoaded] = await Promise.all([prefsPromise, lessonPromise, activityPromise]);
+    return listQuests(userId, p, { activityRows: activityLoaded, lessonRows: [...lessonsLoaded.rowsByLesson.values()] });
+  })();
 
   const [
     userRow,

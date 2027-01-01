@@ -1,4 +1,4 @@
-import { dbAll, dbCount, dbGet, dbInsertIgnoreMany, dbUpdate, dayKey, eq, gte, nowMs, parseJson, weekKey } from "./db";
+import { dbAll, dbGet, dbInsertIgnoreMany, dbUpdate, dayKey, eq, gte, nowMs, parseJson, weekKey } from "./db";
 import { SIDE_QUESTS } from "./curriculum";
 import { applyXp } from "./xp";
 import { evaluateAchievements } from "./achievements";
@@ -44,8 +44,8 @@ function startOfDayMs(dateStr: string): number {
   return new Date(dateStr + "T00:00:00").getTime();
 }
 
-export async function ensureQuests(userId: string, prefs: PreferencesView): Promise<void> {
-  const now = nowMs();
+/** All quest rows that should exist for the current day, week and side quests. */
+function buildQuestRows(userId: string, prefs: PreferencesView, now: number): Record<string, unknown>[] {
   const today = dayKey();
   const week = weekKey();
   const rows: Record<string, unknown>[] = [];
@@ -106,109 +106,148 @@ export async function ensureQuests(userId: string, prefs: PreferencesView): Prom
     });
   }
 
-  await dbInsertIgnoreMany("quests", rows, ["id"]);
+  return rows;
 }
 
-async function metricValue(userId: string, metric: string, meta: Record<string, unknown>): Promise<number> {
+/** Rows already loaded by getState, so quest progress does not query them again. */
+type QuestPreload = {
+  activityRows?: Row[];
+  lessonRows?: Row[];
+};
+
+type MetricInputs = {
+  xpRows: Row[];
+  attemptRows: Row[];
+  quizRows: Row[];
+  activityRows: Row[];
+  lessonRows: Row[];
+};
+
+async function loadMetricInputs(userId: string, metrics: Set<string>, preload?: QuestPreload): Promise<MetricInputs> {
+  const week = weekKey();
+  const weekStart = startOfDayMs(week);
+  const wantsXp =
+    metrics.has("daily_xp") || metrics.has("weekly_xp") || metrics.has("daily_review") || metrics.has("weekly_reviews");
+  const wantsAttempts =
+    metrics.has("daily_exercises") || metrics.has("weekly_independent") || metrics.has("daily_nohint") || metrics.has("side");
+  const wantsQuiz = metrics.has("daily_quiz") || metrics.has("weekly_quiz");
+  const wantsActivity = metrics.has("daily_minutes") || metrics.has("weekly_minutes");
+  const wantsLessons = metrics.has("weekly_lessons");
+
+  const [xpRows, attemptRows, quizRows, activityRows, lessonRows] = await Promise.all([
+    wantsXp
+      ? dbAll<Row>("xp_events", [eq("user_id", userId), gte("day", week)], { columns: ["day", "amount", "source"] })
+      : Promise.resolve<Row[]>([]),
+    wantsAttempts
+      ? dbAll<Row>("exercise_attempts", [eq("user_id", userId), eq("passed", 1)], {
+          columns: ["lesson_id", "exercise_id", "kind", "hints_used", "solution_viewed", "created_at"],
+        })
+      : Promise.resolve<Row[]>([]),
+    wantsQuiz
+      ? dbAll<Row>("quiz_attempts", [eq("user_id", userId), gte("created_at", weekStart)], { columns: ["score", "total", "created_at"] })
+      : Promise.resolve<Row[]>([]),
+    wantsActivity
+      ? (preload?.activityRows ?? dbAll<Row>("activity_days", [eq("user_id", userId)], { columns: ["day", "seconds"] }))
+      : Promise.resolve<Row[]>([]),
+    wantsLessons
+      ? (preload?.lessonRows ?? dbAll<Row>("lesson_progress", [eq("user_id", userId), eq("completed", 1)], { columns: ["completed", "completed_at"] }))
+      : Promise.resolve<Row[]>([]),
+  ]);
+  return { xpRows, attemptRows, quizRows, activityRows, lessonRows };
+}
+
+function metricFromInputs(metric: string, meta: Record<string, unknown>, inputs: MetricInputs): number {
   const today = dayKey();
   const week = weekKey();
   const dayStart = startOfDayMs(today);
   const weekStart = startOfDayMs(week);
-  const quizPasses = (rows: Row[]): number =>
-    rows.filter((r) => Number(r.score ?? 0) / Math.max(1, Number(r.total ?? 1)) >= 0.7).length;
+  const passedQuiz = (r: Row) => Number(r.score ?? 0) / Math.max(1, Number(r.total ?? 1)) >= 0.7;
   switch (metric) {
-    case "daily_xp": {
-      const rows = await dbAll<Row>("xp_events", [eq("user_id", userId), eq("day", today)], { columns: ["amount"] });
-      return rows.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
-    }
-    case "weekly_xp": {
-      const rows = await dbAll<Row>("xp_events", [eq("user_id", userId), gte("day", week)], { columns: ["amount"] });
-      return rows.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
-    }
+    case "daily_xp":
+      return inputs.xpRows.filter((r) => String(r.day) === today).reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
+    case "weekly_xp":
+      return inputs.xpRows.filter((r) => String(r.day) >= week).reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
     case "daily_exercises":
-      return dbCount("exercise_attempts", [eq("user_id", userId), eq("passed", 1), gte("created_at", dayStart)]);
+      return inputs.attemptRows.filter((r) => Number(r.created_at ?? 0) >= dayStart).length;
     case "weekly_independent":
-      return dbCount("exercise_attempts", [eq("user_id", userId), eq("kind", "independent"), eq("passed", 1), gte("created_at", weekStart)]);
+      return inputs.attemptRows.filter((r) => String(r.kind) === "independent" && Number(r.created_at ?? 0) >= weekStart).length;
     case "daily_nohint":
-      return dbCount("exercise_attempts", [
-        eq("user_id", userId),
-        eq("kind", "independent"),
-        eq("passed", 1),
-        eq("hints_used", 0),
-        eq("solution_viewed", 0),
-        gte("created_at", dayStart),
-      ]);
-    case "daily_minutes": {
-      const rows = await dbAll<Row>("activity_days", [eq("user_id", userId), eq("day", today)], { columns: ["seconds"] });
-      return Math.floor(rows.reduce((sum, r) => sum + Number(r.seconds ?? 0), 0) / 60);
-    }
-    case "weekly_minutes": {
-      const rows = await dbAll<Row>("activity_days", [eq("user_id", userId), gte("day", week)], { columns: ["seconds"] });
-      return Math.floor(rows.reduce((sum, r) => sum + Number(r.seconds ?? 0), 0) / 60);
-    }
-    case "daily_quiz": {
-      const rows = await dbAll<Row>("quiz_attempts", [eq("user_id", userId), gte("created_at", dayStart)], { columns: ["score", "total"] });
-      return quizPasses(rows);
-    }
-    case "weekly_quiz": {
-      const rows = await dbAll<Row>("quiz_attempts", [eq("user_id", userId), gte("created_at", weekStart)], { columns: ["score", "total"] });
-      return quizPasses(rows);
-    }
-    case "daily_review": {
-      const rows = await dbAll<Row>("xp_events", [eq("user_id", userId), eq("day", today)], { columns: ["source"] });
-      return rows.filter((r) => String(r.source ?? "").startsWith("review:")).length;
-    }
-    case "weekly_reviews": {
-      const rows = await dbAll<Row>("xp_events", [eq("user_id", userId), gte("day", week)], { columns: ["source"] });
-      return rows.filter((r) => String(r.source ?? "").startsWith("review:")).length;
-    }
+      return inputs.attemptRows.filter(
+        (r) =>
+          String(r.kind) === "independent" &&
+          Number(r.hints_used ?? 0) === 0 &&
+          Number(r.solution_viewed ?? 0) === 0 &&
+          Number(r.created_at ?? 0) >= dayStart
+      ).length;
+    case "daily_minutes":
+      return Math.floor(
+        inputs.activityRows.filter((r) => String(r.day) === today).reduce((sum, r) => sum + Number(r.seconds ?? 0), 0) / 60
+      );
+    case "weekly_minutes":
+      return Math.floor(
+        inputs.activityRows.filter((r) => String(r.day) >= week).reduce((sum, r) => sum + Number(r.seconds ?? 0), 0) / 60
+      );
+    case "daily_quiz":
+      return inputs.quizRows.filter((r) => Number(r.created_at ?? 0) >= dayStart && passedQuiz(r)).length;
+    case "weekly_quiz":
+      return inputs.quizRows.filter((r) => Number(r.created_at ?? 0) >= weekStart && passedQuiz(r)).length;
+    case "daily_review":
+      return inputs.xpRows.filter((r) => String(r.day) === today && String(r.source ?? "").startsWith("review:")).length;
+    case "weekly_reviews":
+      return inputs.xpRows.filter((r) => String(r.day) >= week && String(r.source ?? "").startsWith("review:")).length;
     case "weekly_lessons":
-      return dbCount("lesson_progress", [eq("user_id", userId), eq("completed", 1), gte("completed_at", weekStart)]);
+      return inputs.lessonRows.filter(
+        (r) => Number(r.completed ?? 0) === 1 && r.completed_at != null && Number(r.completed_at) >= weekStart
+      ).length;
     case "side": {
       const sideId = String(meta.sideId ?? "");
-      const count = await dbCount("exercise_attempts", [
-        eq("user_id", userId),
-        eq("lesson_id", "side"),
-        eq("exercise_id", sideId),
-        eq("passed", 1),
-      ]);
-      return count > 0 ? 1 : 0;
+      return inputs.attemptRows.some((r) => String(r.lesson_id) === "side" && String(r.exercise_id) === sideId) ? 1 : 0;
     }
     default:
       return 0;
   }
 }
 
-export async function listQuests(userId: string, prefs: PreferencesView): Promise<QuestView[]> {
-  await ensureQuests(userId, prefs);
+export async function listQuests(userId: string, prefs: PreferencesView, preload?: QuestPreload): Promise<QuestView[]> {
   const now = nowMs();
-  const allRows = await dbAll<Row>("quests", [eq("user_id", userId)]);
+  let allRows = await dbAll<Row>("quests", [eq("user_id", userId)]);
+  const existingIds = new Set(allRows.map((r) => String(r.id)));
+  const wanted = buildQuestRows(userId, prefs, now);
+  const missing = wanted.filter((r) => !existingIds.has(String(r.id)));
+  if (missing.length > 0) {
+    // Only insert quests that are new (first load, new day, new week, new side quest).
+    await dbInsertIgnoreMany("quests", missing, ["id"]);
+    allRows = await dbAll<Row>("quests", [eq("user_id", userId)]);
+  }
+
   const rows = allRows.filter((r) => Number(r.expires_at) === 0 || Number(r.expires_at) > now);
   const kindOrder: Record<string, number> = { daily: 0, weekly: 1 };
   rows.sort(
     (a, b) =>
       (kindOrder[String(a.kind)] ?? 2) - (kindOrder[String(b.kind)] ?? 2) || Number(a.created_at ?? 0) - Number(b.created_at ?? 0)
   );
-  return Promise.all(
-    rows.map(async (r) => {
-      const meta = parseJson<Record<string, unknown>>(String(r.meta_json ?? "{}"), {});
-      const progress = await metricValue(userId, String(meta.metric ?? "side"), meta);
-      const target = Number(r.target);
-      return {
-        id: String(r.id),
-        kind: r.kind as QuestView["kind"],
-        title: String(r.title),
-        description: String(r.description),
-        target,
-        progress: Math.min(target, progress),
-        xp: Number(r.xp),
-        claimed: r.claimed_at !== null && r.claimed_at !== undefined,
-        complete: progress >= target,
-        expiresAt: Number(r.expires_at),
-        meta,
-      };
-    })
-  );
+
+  const parsed = rows.map((r) => ({ row: r, meta: parseJson<Record<string, unknown>>(String(r.meta_json ?? "{}"), {}) }));
+  const metrics = new Set(parsed.map((p) => String(p.meta.metric ?? "side")));
+  const inputs = await loadMetricInputs(userId, metrics, preload);
+
+  return parsed.map(({ row: r, meta }) => {
+    const progress = metricFromInputs(String(meta.metric ?? "side"), meta, inputs);
+    const target = Number(r.target);
+    return {
+      id: String(r.id),
+      kind: r.kind as QuestView["kind"],
+      title: String(r.title),
+      description: String(r.description),
+      target,
+      progress: Math.min(target, progress),
+      xp: Number(r.xp),
+      claimed: r.claimed_at !== null && r.claimed_at !== undefined,
+      complete: progress >= target,
+      expiresAt: Number(r.expires_at),
+      meta,
+    };
+  });
 }
 
 export async function claimQuest(
@@ -221,7 +260,9 @@ export async function claimQuest(
   const expires = Number(row.expires_at);
   if (expires > 0 && expires <= nowMs()) return { ok: false, error: "This quest has expired.", xp: 0, newAchievements: [] };
   const meta = parseJson<Record<string, unknown>>(String(row.meta_json ?? "{}"), {});
-  const progress = await metricValue(userId, String(meta.metric ?? "side"), meta);
+  const metric = String(meta.metric ?? "side");
+  const inputs = await loadMetricInputs(userId, new Set([metric]));
+  const progress = metricFromInputs(metric, meta, inputs);
   if (progress < Number(row.target)) return { ok: false, error: "Quest is not complete yet.", xp: 0, newAchievements: [] };
   await dbUpdate("quests", [eq("id", questId), eq("user_id", userId)], { claimed_at: nowMs() });
   const xp = await applyXp(userId, Number(row.xp), `Quest: ${row.title}`, `quest:${questId}`);
