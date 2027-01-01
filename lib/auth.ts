@@ -108,3 +108,22 @@ export async function requireApiUser(): Promise<UserRow | Response> {
 export function isResponse(x: UserRow | Response): x is Response {
   return x instanceof Response;
 }
+
+export type ChangePasswordResult = "ok" | "wrong_password" | "not_found";
+
+/**
+ * Change a password after checking the current one. On success every session of
+ * the user is deleted, so other devices must sign in again. The caller creates a
+ * fresh session for the current device.
+ */
+export function changeUserPassword(userId: string, currentPassword: string, newPassword: string): ChangePasswordResult {
+  const db = getDb();
+  const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(userId) as
+    | { password_hash?: string }
+    | undefined;
+  if (!row?.password_hash) return "not_found";
+  if (!verifyPassword(currentPassword, row.password_hash)) return "wrong_password";
+  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(newPassword), userId);
+  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+  return "ok";
+}

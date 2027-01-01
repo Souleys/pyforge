@@ -1,6 +1,8 @@
-// Per-user AI provider keys. Stored in the app database (table api_keys) and
-// never sent back to the browser in full: the client only sees a masked hint.
+// Per-user AI provider keys. Stored encrypted (AES-256-GCM) in the app database
+// (table api_keys) and never sent back to the browser in full: the client only
+// sees a masked hint.
 import { getDb, nowMs } from "./db";
+import { decryptApiKey, encryptApiKey, isEncryptedApiKey } from "./key-cipher";
 import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_GEMINI_TTS_MODEL,
@@ -55,11 +57,28 @@ export function providerModel(provider: AiProvider | null): string {
 /** Saved key and provider for a user. The stored provider wins; old rows are detected from the key. */
 export function getUserApiKeyRecord(userId: string | null | undefined): ApiKeyRecord | null {
   if (!userId) return null;
-  const row = getDb().prepare("SELECT api_key, provider FROM api_keys WHERE user_id = ?").get(userId) as
+  const db = getDb();
+  const row = db.prepare("SELECT api_key, provider FROM api_keys WHERE user_id = ?").get(userId) as
     | { api_key?: unknown; provider?: unknown }
     | undefined;
-  const key = String(row?.api_key ?? "").trim();
-  if (!key) return null;
+  const stored = String(row?.api_key ?? "").trim();
+  if (!stored) return null;
+  let key: string | null;
+  if (isEncryptedApiKey(stored)) {
+    key = decryptApiKey(stored);
+    if (!key) {
+      console.error("Saved API key could not be decrypted. The encryption secret may have changed.");
+      return null;
+    }
+  } else {
+    // Legacy plaintext row: keep it working and encrypt it in place.
+    key = stored;
+    try {
+      db.prepare("UPDATE api_keys SET api_key = ? WHERE user_id = ?").run(encryptApiKey(stored), userId);
+    } catch {
+      console.error("Saved API key could not be encrypted in place.");
+    }
+  }
   const provider: AiProvider = isAiProvider(row?.provider) ? row!.provider : detectProvider(key);
   return { key, provider };
 }
@@ -84,7 +103,7 @@ export function setUserApiKey(userId: string, key: string, provider?: AiProvider
     .prepare(
       "INSERT INTO api_keys (user_id, api_key, provider, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET api_key = excluded.api_key, provider = excluded.provider, updated_at = excluded.updated_at"
     )
-    .run(userId, key, chosen, nowMs());
+    .run(userId, encryptApiKey(key), chosen, nowMs());
   return chosen;
 }
 

@@ -5,6 +5,7 @@ import { Save, LogOut, Flame, Zap, Clock, BookOpen, Check, Lock } from "lucide-r
 import { useApp } from "@/components/app-context";
 import ThemePicker from "@/components/theme-picker";
 import ApiKeyPanel from "@/components/api-key-panel";
+import ChangePasswordPanel from "@/components/change-password-panel";
 import { useVoices } from "@/components/read-aloud";
 import { PageLoader, Pill, ProgressBar, AchIcon, fmtMinutes, timeAgo } from "@/components/ui";
 import { SPEECH_RATES, pickBestVoice } from "@/lib/speech";
@@ -254,6 +255,9 @@ export default function ProfilePage() {
 
       {/* AI provider key */}
       <ApiKeyPanel />
+
+      {/* Account security */}
+      <ChangePasswordPanel />
 
       {/* Achievements */}
       <section className="card p-5">

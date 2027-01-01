@@ -21,6 +21,7 @@ coverage/
 *.pem
 *.key
 secrets.json
+data/.pyforge-key-secret
 
 # SQLite databases and side files
 data/*.db
@@ -74,3 +75,6 @@ temp/
 # Python caches
 __pycache__/
 *.pyc
+/freebuff-sites-build/
+/.open-next/
+/.wrangler/

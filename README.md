@@ -18,7 +18,8 @@ runtime and worker are generated files and are not committed.
 Create an account on the register page and start at Level 1, Lesson 1. Progress is stored per user
 in a local SQLite database (`data/pyforge.db`), so it survives refreshes, logout, and other devices
 using the same server. On first run the app creates an empty database with no accounts. The database,
-backups, `.env` files and saved keys stay local and are not committed.
+backups, `.env` files and saved keys stay local and are not committed. Saved user API keys are
+encrypted in the database with AES-256-GCM.
 
 Optional checks:
 
@@ -85,6 +86,7 @@ Set these in `.env.local` (see `.env.example`):
 - `GEMINI_BASE_URL` — default `https://generativelanguage.googleapis.com/v1beta`
 - `GEMINI_MODEL` — default `gemini-3.5-flash-lite`
 - `GEMINI_TTS_MODEL` — default `gemini-2.5-flash-preview-tts` (optional natural read-aloud voice, used only when a Google voice is chosen and a Google key works)
+- `KEY_ENCRYPTION_KEY` — optional secret that encrypts saved user API keys in the database (for example from `openssl rand -base64 32`). If it is empty, the app generates `data/.pyforge-key-secret` (inside `DATA_DIR`). Keep this secret and back it up with the database: keys encrypted with a different secret cannot be read, and users must save their key again.
 
 Users can also save their own AI provider key in Profile (OpenAI compatible or Google AI Studio / Gemini). The key card has a **Test key** button and the read-aloud voice picker can use the Gemini natural voices; with no working Google key, read-aloud falls back to the free browser voice.
 
@@ -106,7 +108,9 @@ lib/
   curriculum/           Plain-data content: levels, lessons, projects, bosses, side quests,
                         specializations, interview questions
   db.ts                 SQLite schema + helpers
-  auth.ts               Password hashing, sessions, requireApiUser
+  auth.ts               Password hashing, sessions, password change, requireApiUser
+  rate-limit.ts         In-memory limits for sign-in, registration and password change
+  key-cipher.ts         AES-256-GCM encryption for saved user API keys
   progress.ts           Events, mastery, completion, reviews, full state assembly
   gamification.ts       XP rules, ranks, achievements, mastery formula, streaks
   xp.ts, quests.ts, achievements.ts
@@ -145,4 +149,7 @@ copyright notice and license text with it.
 - Mock interview answers are typed (no microphone/audio). AI mode requires an API key; topic and
   Level 12 lessons cover presenting answers verbally.
 - "Study reminders" are in-app reminders only; email delivery is not configured.
+- Sign-in, registration and password-change requests are rate limited in memory per server process.
+  Limits reset when the server restarts. Passwords can be changed in Profile; a change signs out
+  other devices.
 - XP, mastery and readiness values are server-computed from recorded evidence in SQLite.

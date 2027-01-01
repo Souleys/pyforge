@@ -1,6 +1,16 @@
 import { createSession, createUser, findUserByEmail, setSessionCookie } from "@/lib/auth";
+import { clientIp, rateLimit, tooManyRequests, waitText } from "@/lib/rate-limit";
+
+const REGISTER_IP_LIMIT = 10;
+const REGISTER_WINDOW_MS = 60 * 60 * 1000;
 
 export async function POST(req: Request) {
+  const ip = clientIp(req);
+  const limit = rateLimit("register-ip", ip, REGISTER_IP_LIMIT, REGISTER_WINDOW_MS);
+  if (!limit.allowed) {
+    return tooManyRequests(limit, `Too many accounts created from this network. Try again in ${waitText(limit.retryAfterSec)}.`);
+  }
+
   let body: Record<string, unknown>;
   try {
     body = await req.json();
