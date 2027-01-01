@@ -5,8 +5,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowRight, Check, Lock, Play, RotateCcw, Clock, Zap, CheckCircle2, Lightbulb, Wrench, Target,
 } from "lucide-react";
-import { LESSON_MAP, LEVELS, nextLessonAfter, lessonIndex } from "@/lib/curriculum";
-import type { Example, Lesson } from "@/lib/curriculum/types";
+import { LEVELS } from "@/lib/curriculum/levels";
+import type { Example } from "@/lib/curriculum/types";
+import type { PublicLesson } from "@/lib/public-content";
 import { getRunner, type RunResult } from "@/lib/runner";
 import { useApp } from "./app-context";
 import { PageLoader, ProgressBar, RichText, Pill } from "./ui";
@@ -20,7 +21,7 @@ import { scrollPageToTop } from "@/lib/scroll";
 
 type TabId = "explain" | "examples" | "guided" | "independent" | "quiz" | "reinforce";
 
-function ExampleCard({ lesson, example, index, viewed, onStudied }: { lesson: Lesson; example: Example; index: number; viewed: boolean; onStudied: (index: number) => void }) {
+function ExampleCard({ lesson, example, index, viewed, onStudied }: { lesson: { id: string }; example: Example; index: number; viewed: boolean; onStudied: (index: number) => void }) {
   const runnable = (example.language ?? "python") === "python";
   const needsStdin = runnable && /input\s*\(/.test(example.code);
   const [code, setCode] = useState(example.code);
@@ -168,10 +169,34 @@ function ExampleCard({ lesson, example, index, viewed, onStudied }: { lesson: Le
 
 export default function LessonPlayer({ lessonId }: { lessonId: string }) {
   const { state, post, toast, tutor } = useApp();
-  const lesson = LESSON_MAP[lessonId];
+  const [lesson, setLesson] = useState<PublicLesson | null>(null);
+  const [lessonError, setLessonError] = useState<string | null>(null);
   const progress = state?.lessons[lessonId];
   const [tab, setTab] = useState<TabId>("explain");
   const lastLesson = useRef<string>("");
+
+  useEffect(() => {
+    let cancelled = false;
+    setLesson(null);
+    setLessonError(null);
+    fetch(`/api/content/lesson/${encodeURIComponent(lessonId)}`, { cache: "no-store" })
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (cancelled) return;
+        if (!res.ok) {
+          setLessonError(String(data.error ?? "Could not load this lesson."));
+          return;
+        }
+        setLesson(data.lesson as PublicLesson);
+      })
+      .catch(() => {
+        if (!cancelled) setLessonError("Could not load this lesson.");
+      });
+    getRunner();
+    return () => {
+      cancelled = true;
+    };
+  }, [lessonId]);
 
   const steps = progress?.steps ?? {};
   const guidedSolved = Boolean(steps.guided?.solved);
@@ -214,12 +239,12 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
     [lesson, post]
   );
 
-  if (!state) return <PageLoader />;
+  if (!state || (!lesson && !lessonError)) return <PageLoader />;
   if (!lesson) {
     return (
       <div className="card p-8 text-center">
         <h1 className="text-lg font-semibold">Lesson not found</h1>
-        <p className="mt-2 text-sm text-muted">The lesson “{lessonId}” does not exist. Pick a lesson from the progression map.</p>
+        <p className="mt-2 text-sm text-muted">{lessonError ?? `The lesson “${lessonId}” does not exist.`} Pick a lesson from the progression map.</p>
         <Link href="/learn" className="btn-primary mt-4">Back to the map</Link>
       </div>
     );
@@ -228,9 +253,8 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
   const level = LEVELS.find((lv) => lv.id === lesson.level);
   const raOwner = `lesson:${lesson.id}`;
   const raScript = lessonRaScript(lesson);
-  const next = nextLessonAfter(lesson.id);
+  const next = lesson.nextLessonId ? state.catalog.lessons.find((l) => l.id === lesson.nextLessonId) : null;
   const locked = progress?.status === "locked";
-  const totalViewed = steps.explain ? 1 : 0;
   const prereqTitles = lesson.prerequisites.filter((p) => !state.lessons[p]?.completed);
 
   if (locked) {
@@ -246,7 +270,7 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
           <div className="mt-4 space-y-2">
             {prereqTitles.map((p) => (
               <Link key={p} href={`/learn/${p}`} className="btn-soft mx-auto flex w-full max-w-sm justify-between text-sm">
-                <span>{LESSON_MAP[p]?.title ?? p}</span>
+                <span>{state.catalog.lessons.find((l) => l.id === p)?.title ?? p}</span>
                 <ArrowRight size={15} />
               </Link>
             ))}
@@ -289,13 +313,13 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
     return res ?? {};
   };
 
-  const idx = lessonIndex(lesson.id);
+  const idx = lesson.index;
 
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link href="/learn" className="link inline-flex items-center gap-1 text-sm"><ArrowLeft size={14} /> Progression map</Link>
-        <span className="text-xs text-muted">Lesson {idx + 1} of {Object.keys(LESSON_MAP).length}</span>
+        <span className="text-xs text-muted">Lesson {idx + 1} of {lesson.total}</span>
       </div>
 
       <header className="card p-5">
@@ -332,7 +356,7 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
       </header>
 
       {/* Stepper */}
-      <nav className="flex gap-1.5 overflow-x-auto pb-1" aria-label="Lesson stages">
+      <nav className="grid grid-cols-3 gap-1.5 sm:grid-cols-6" aria-label="Lesson stages">
         {tabs.map((t) => {
           const active = tab === t.id;
           return (
@@ -340,7 +364,7 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
               key={t.id}
               type="button"
               onClick={() => selectTab(t.id)}
-              className={`flex shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+              className={`flex min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-[11px] font-semibold transition sm:gap-2 sm:px-3 sm:text-xs ${
                 active ? "border-accent bg-accent/15 text-accent" : t.done ? "border-success/40 bg-success/5 text-fg" : "border-line bg-surface text-muted hover:text-fg"
               }`}
               aria-current={active ? "step" : undefined}
@@ -465,6 +489,7 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
               key={`${lesson.id}-guided`}
               storageKey={`pf:ex:${lesson.id}:guided`}
               exercise={lesson.guided}
+              solutionTarget={{ scope: "lesson", lessonId: lesson.id, kind: "guided" }}
               title="Guided practice"
               tutorKey={{ lessonId: lesson.id, exerciseKind: "guided", title: "Guided practice" }}
               initialHintsUsed={steps.guided?.hintsUsed ?? 0}
@@ -495,6 +520,7 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
               key={`${lesson.id}-independent`}
               storageKey={`pf:ex:${lesson.id}:independent`}
               exercise={lesson.independent}
+              solutionTarget={{ scope: "lesson", lessonId: lesson.id, kind: "independent" }}
               title="Independent practice"
               tutorKey={{ lessonId: lesson.id, exerciseKind: "independent", title: "Independent practice" }}
               initialHintsUsed={steps.independent?.hintsUsed ?? 0}
@@ -529,8 +555,8 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
             <Quiz
               key={`${lesson.id}-quiz`}
               questions={lesson.quiz}
-              onSubmit={async (answers, score, total) => {
-                const r = await post(`/api/lessons/${lesson.id}/events`, { type: "quiz_result", score, total, answers });
+              onSubmit={async (answers) => {
+                const r = await post(`/api/lessons/${lesson.id}/events`, { type: "quiz_result", answers });
                 const res = r.data?.result as QuizOutcome;
                 if (!r.ok) return { message: r.error, passed: false };
                 return res ?? {};
@@ -593,6 +619,7 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
                 key={`${lesson.id}-easier`}
                 storageKey={`pf:easier:${lesson.id}`}
                 exercise={lesson.remediation.easier}
+                solutionTarget={{ scope: "lesson", lessonId: lesson.id, kind: "easier" }}
                 title="Easier practice (not graded)"
                 tutorKey={{ lessonId: lesson.id, exerciseKind: "easier", title: "Easier practice" }}
                 onPassed={() => toast("Easier version solved — now go back to the original exercise.", "success")}

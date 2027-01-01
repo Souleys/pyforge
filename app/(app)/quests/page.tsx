@@ -5,8 +5,8 @@ import { useState } from "react";
 import { Check, Gift, Swords, Lock, Bug, Briefcase, ChevronDown, ChevronUp } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { PageLoader, ProgressBar, Pill, RichText } from "@/components/ui";
-import { BOSSES, LESSON_MAP, SIDE_MAP } from "@/lib/curriculum";
-import ExercisePanel, { type SubmitOutcome, type SubmitPayload } from "@/components/exercise-panel";
+import SideChallenge from "@/components/side-challenge";
+import { type SubmitOutcome, type SubmitPayload } from "@/components/exercise-panel";
 
 function timeLeft(ms: number): string {
   if (!ms) return "";
@@ -92,13 +92,13 @@ export default function QuestsPage() {
       <section className="space-y-3">
         <h2 className="text-xl font-bold">Boss assessments</h2>
         <p className="max-w-3xl text-sm text-muted">
-          Each boss combines the concepts of a whole level: a timed mixed quiz plus a coding challenge that needs the level&apos;s ideas together. Pass at {BOSSES[0]?.passPercent ?? 70}% or more and solve the challenge to defeat it. Retries are unlimited.
+          Each boss combines the concepts of a whole level: a timed mixed quiz plus a coding challenge that needs the level&apos;s ideas together. Pass at {state.catalog.bosses[0]?.passPercent ?? 70}% or more and solve the challenge to defeat it. Retries are unlimited.
         </p>
         <div className="grid gap-3 sm:grid-cols-2">
-          {BOSSES.map((boss) => {
+          {state.catalog.bosses.map((boss) => {
             const passed = state.levels.find((l) => l.id === boss.level)?.bossPassed;
-            const missing = boss.requires.filter((r) => !state.lessons[r]?.completed);
-            const locked = missing.length > 0;
+            const remaining = state.catalog.lessons.filter((lesson) => lesson.level === boss.level && !state.lessons[lesson.id]?.completed);
+            const locked = remaining.length > 0 || boss.requires.some((r) => !state.lessons[r]?.completed);
             return (
               <div key={boss.id} className={`card-2 p-4 ${passed ? "border-gold/40" : ""}`}>
                 <div className="flex items-start justify-between gap-2">
@@ -115,7 +115,9 @@ export default function QuestsPage() {
                 </div>
                 <div className="mt-2 text-[11px] text-muted">{boss.timeLimitMinutes} min · {boss.quizCount} questions + 1 coding challenge · +{boss.xp} XP</div>
                 {locked ? (
-                  <div className="mt-2 text-[11px] text-muted">Finish all Level {boss.level} lessons first ({missing.length} remaining).</div>
+                  <div className="mt-2 text-[11px] text-muted">
+                    Finish all Level {boss.level} lessons first ({remaining.length} remaining).
+                  </div>
                 ) : (
                   <Link href={`/bosses/${boss.id}`} className={`${passed ? "btn-soft" : "btn-gold"} mt-3 w-full text-sm`}>
                     {passed ? "Rematch" : "Challenge the boss"}
@@ -133,7 +135,7 @@ export default function QuestsPage() {
         <div className="grid gap-3 md:grid-cols-2">
           {sideQuests.map((q) => {
             const sideId = String(q.meta.sideId ?? "");
-            const side = SIDE_MAP[sideId];
+            const side = state.catalog.sides.find((s) => s.id === sideId);
             if (!side) return null;
             const open = expandedSide === sideId;
             const solved = state.sideQuests.find((s) => s.id === sideId)?.solved;
@@ -153,7 +155,7 @@ export default function QuestsPage() {
                 <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted">
                   <span>Difficulty {"★".repeat(side.difficulty)}</span>
                   <span>·</span>
-                  <Link href={`/learn/${side.relatedLesson}`} className="link">Related: {LESSON_MAP[side.relatedLesson]?.title ?? side.relatedLesson}</Link>
+                  <Link href={`/learn/${side.relatedLesson}`} className="link">Related: {state.catalog.lessons.find((l) => l.id === side.relatedLesson)?.title ?? side.relatedLesson}</Link>
                   {solved && <Pill tone="success"><Check size={11} /> Solved</Pill>}
                 </div>
                 <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -172,12 +174,10 @@ export default function QuestsPage() {
                 {sideOutcome[sideId] && <RichText text={sideOutcome[sideId]} className="mt-2 text-xs text-muted" />}
                 {open && !solved && (
                   <div className="mt-4 border-t border-line pt-4">
-                    <ExercisePanel
-                      key={`side-${sideId}`}
-                      storageKey={`pf:side:${sideId}`}
-                      exercise={side.challenge}
-                      title={`Side quest: ${side.title}`}
-                      tutorKey={{ sideId, lessonId: side.relatedLesson, title: side.title }}
+                    <SideChallenge
+                      sideId={sideId}
+                      title={side.title}
+                      relatedLesson={side.relatedLesson}
                       submit={async (payload: SubmitPayload): Promise<SubmitOutcome> => {
                         const r = await post(`/api/side/${sideId}`, payload);
                         const res = r.data?.result as SubmitOutcome | undefined;

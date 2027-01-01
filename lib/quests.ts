@@ -45,13 +45,18 @@ function startOfDayMs(dateStr: string): number {
 }
 
 /** All quest rows that should exist for the current day, week and side quests. */
-function buildQuestRows(userId: string, prefs: PreferencesView, now: number): Record<string, unknown>[] {
+function buildQuestRows(
+  userId: string,
+  prefs: PreferencesView,
+  now: number,
+  reviews: { due: number; scheduled: number }
+): Record<string, unknown>[] {
   const today = dayKey();
   const week = weekKey();
   const rows: Record<string, unknown>[] = [];
 
-  const dailies = dailyTemplates(prefs);
-  const dIdx = dayNumber(today) % dailies.length;
+  const dailies = dailyTemplates(prefs).filter((t) => t.metric !== "daily_review" || reviews.due > 0);
+  const dIdx = dayNumber(today) % Math.max(1, dailies.length);
   for (let i = 0; i < 3; i++) {
     const t = dailies[(dIdx + i) % dailies.length];
     const id = `${userId}:daily:${today}:${t.metric}`;
@@ -69,9 +74,10 @@ function buildQuestRows(userId: string, prefs: PreferencesView, now: number): Re
     });
   }
 
-  const wIdx = Math.floor(dayNumber(week) / 7) % WEEKLY_TEMPLATES.length;
+  const weekly = WEEKLY_TEMPLATES.filter((t) => t.metric !== "weekly_reviews" || reviews.scheduled > 0);
+  const wIdx = Math.floor(dayNumber(week) / 7) % Math.max(1, weekly.length);
   for (let i = 0; i < 2; i++) {
-    const t = WEEKLY_TEMPLATES[(wIdx + i) % WEEKLY_TEMPLATES.length];
+    const t = weekly[(wIdx + i) % weekly.length];
     const target = t.metric === "weekly_minutes" ? Math.max(25, prefs.dailyGoalMinutes * 5) : t.target;
     const description = t.metric === "weekly_minutes" ? `Study for ${target} minutes this week` : t.description;
     const id = `${userId}:weekly:${week}:${t.metric}`;
@@ -116,7 +122,17 @@ type QuestPreload = {
   quizRows?: Row[];
   activityRows?: Row[];
   lessonRows?: Row[];
+  reviewRows?: Row[];
 };
+
+async function reviewAvailability(userId: string, preload?: QuestPreload): Promise<{ due: number; scheduled: number }> {
+  const rows = preload?.reviewRows ?? (await dbAll<Row>("review_schedule", [eq("user_id", userId)], { columns: ["due_at"] }));
+  const now = nowMs();
+  return {
+    scheduled: rows.length,
+    due: rows.filter((r) => Number(r.due_at ?? 0) <= now).length,
+  };
+}
 
 type MetricInputs = {
   xpRows: Row[];
@@ -215,9 +231,10 @@ function metricFromInputs(metric: string, meta: Record<string, unknown>, inputs:
 
 export async function listQuests(userId: string, prefs: PreferencesView, preload?: QuestPreload): Promise<QuestView[]> {
   const now = nowMs();
+  const reviews = await reviewAvailability(userId, preload);
   let allRows = await dbAll<Row>("quests", [eq("user_id", userId)]);
   const existingIds = new Set(allRows.map((r) => String(r.id)));
-  const wanted = buildQuestRows(userId, prefs, now);
+  const wanted = buildQuestRows(userId, prefs, now, reviews);
   const missing = wanted.filter((r) => !existingIds.has(String(r.id)));
   if (missing.length > 0) {
     // Only insert quests that are new (first load, new day, new week, new side quest).
@@ -225,7 +242,15 @@ export async function listQuests(userId: string, prefs: PreferencesView, preload
     allRows = await dbAll<Row>("quests", [eq("user_id", userId)]);
   }
 
-  const rows = allRows.filter((r) => Number(r.expires_at) === 0 || Number(r.expires_at) > now);
+  const rows = allRows.filter((r) => {
+    if (!(Number(r.expires_at) === 0 || Number(r.expires_at) > now)) return false;
+    const meta = parseJson<Record<string, unknown>>(String(r.meta_json ?? "{}"), {});
+    const metric = String(meta.metric ?? "");
+    // Hide a review quest that was created before any review existed or became due.
+    if (metric === "daily_review" && reviews.due === 0 && (r.claimed_at === null || r.claimed_at === undefined)) return false;
+    if (metric === "weekly_reviews" && reviews.scheduled === 0 && (r.claimed_at === null || r.claimed_at === undefined)) return false;
+    return true;
+  });
   const kindOrder: Record<string, number> = { daily: 0, weekly: 1 };
   rows.sort(
     (a, b) =>

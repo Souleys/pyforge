@@ -1,6 +1,6 @@
 // PyForge service worker: makes the app installable and keeps a small offline shell.
 // Pages and API calls always go to the network first, so progress is never stale.
-const VERSION = "pyforge-v1";
+const VERSION = "pyforge-v2";
 const OFFLINE_URL = "/offline";
 
 self.addEventListener("install", (event) => {
@@ -36,6 +36,23 @@ self.addEventListener("fetch", (event) => {
         // The prerendered page carries Next.js Vary headers, so ignore Vary here.
         const cached = await caches.match(OFFLINE_URL, { ignoreVary: true });
         return cached ?? Response.error();
+      })
+    );
+    return;
+  }
+
+  // Pyodide runtime files are large and versioned with the deployment. Cache them for repeat visits.
+  if (url.pathname.startsWith("/pyodide/") || url.pathname === "/pyodide-worker.js") {
+    event.respondWith(
+      caches.match(request).then((hit) => {
+        if (hit) return hit;
+        return fetch(request).then((response) => {
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(VERSION).then((cache) => cache.put(request, copy));
+          }
+          return response;
+        });
       })
     );
     return;
