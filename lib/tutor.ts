@@ -2,7 +2,7 @@ import { aiConfig, chatComplete, type ChatMessage } from "./ai";
 import type { AiProvider } from "./providers";
 import { BOSS_MAP, LESSON_MAP, SIDE_MAP } from "./curriculum";
 import type { Exercise } from "./curriculum/types";
-import { getDb, nowMs } from "./db";
+import { dbAll, dbInsert, eq, nowMs } from "./db";
 
 export type TutorStyle = "simple" | "analogy" | "step" | "technical" | "examples";
 
@@ -378,7 +378,7 @@ function systemPrompt(req: TutorRequest): string {
 }
 
 export async function tutorReply(req: TutorRequest, userId?: string | null): Promise<TutorResponse> {
-  const cfg = aiConfig(userId);
+  const cfg = await aiConfig(userId);
   const connectedLabel = aiModeLabel(cfg);
   const modeFields = {
     aiConfigured: cfg.configured,
@@ -419,31 +419,46 @@ export async function tutorReply(req: TutorRequest, userId?: string | null): Pro
   }
 }
 
-export function saveTutorMessages(userId: string, lessonId: string | null, userMessage: string, reply: string, style: string | null): void {
-  const db = getDb();
+export async function saveTutorMessages(
+  userId: string,
+  lessonId: string | null,
+  userMessage: string,
+  reply: string,
+  style: string | null
+): Promise<void> {
   const now = nowMs();
-  db.prepare("INSERT INTO tutor_messages (user_id, lesson_id, role, content, style, created_at) VALUES (?, ?, 'user', ?, ?, ?)").run(
-    userId,
-    lessonId,
-    userMessage.slice(0, 4000),
+  await dbInsert("tutor_messages", {
+    user_id: userId,
+    lesson_id: lessonId,
+    role: "user",
+    content: userMessage.slice(0, 4000),
     style,
-    now
-  );
-  db.prepare("INSERT INTO tutor_messages (user_id, lesson_id, role, content, style, created_at) VALUES (?, ?, 'assistant', ?, ?, ?)").run(
-    userId,
-    lessonId,
-    reply.slice(0, 8000),
+    created_at: now,
+  });
+  await dbInsert("tutor_messages", {
+    user_id: userId,
+    lesson_id: lessonId,
+    role: "assistant",
+    content: reply.slice(0, 8000),
     style,
-    now + 1
-  );
+    created_at: now + 1,
+  });
 }
 
-export function getTutorHistory(userId: string, lessonId?: string | null, limit = 20): { role: "user" | "assistant"; content: string; createdAt: number }[] {
-  const db = getDb();
-  const rows = lessonId
-    ? (db.prepare("SELECT role, content, created_at FROM tutor_messages WHERE user_id = ? AND lesson_id = ? ORDER BY id DESC LIMIT ?").all(userId, lessonId, limit) as Record<string, unknown>[])
-    : (db.prepare("SELECT role, content, created_at FROM tutor_messages WHERE user_id = ? ORDER BY id DESC LIMIT ?").all(userId, limit) as Record<string, unknown>[]);
-  return rows
-    .reverse()
-    .map((r) => ({ role: r.role === "assistant" ? "assistant" : "user", content: String(r.content), createdAt: Number(r.created_at) }));
+export async function getTutorHistory(
+  userId: string,
+  lessonId?: string | null,
+  limit = 20
+): Promise<{ role: "user" | "assistant"; content: string; createdAt: number }[]> {
+  const where = lessonId ? [eq("user_id", userId), eq("lesson_id", lessonId)] : [eq("user_id", userId)];
+  const rows = await dbAll<Record<string, unknown>>("tutor_messages", where, {
+    columns: ["role", "content", "created_at"],
+    order: [{ col: "id", asc: false }],
+    limit,
+  });
+  return rows.reverse().map((r) => ({
+    role: r.role === "assistant" ? "assistant" : "user",
+    content: String(r.content),
+    createdAt: Number(r.created_at),
+  }));
 }

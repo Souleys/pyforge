@@ -30,7 +30,7 @@ export async function POST(req: Request) {
     return Response.json({ error: "Choose a new password that is different from your current one." }, { status: 400 });
   }
 
-  const result = changeUserPassword(user.id, currentPassword, newPassword);
+  const result = await changeUserPassword(user.id, currentPassword, newPassword);
   if (result === "wrong_password") {
     return Response.json({ error: "Your current password is incorrect." }, { status: 400 });
   }
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
 
   // All old sessions are gone. Give this device a fresh session token.
   resetRateLimit("change-password", user.id);
-  const token = createSession(user.id);
+  const token = await createSession(user.id);
   await setSessionCookie(token);
   return Response.json({ ok: true, message: "Password changed. Other devices are signed out." });
 }

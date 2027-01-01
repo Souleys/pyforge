@@ -12,9 +12,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     return Response.json({ error: "Invalid request body." }, { status: 400 });
   }
   try {
-    const result = submitReview(user.id, id, Number(body.score), Number(body.total));
+    const result = await submitReview(user.id, id, Number(body.score), Number(body.total));
     if (!result.ok) return Response.json({ error: result.message ?? "Could not save the review." }, { status: 400 });
-    return Response.json({ result, state: getState(user.id) });
+    return Response.json({ result, state: await getState(user.id) });
   } catch (err) {
     console.error("review error", err);
     return Response.json({ error: "Could not save your review. Try again." }, { status: 500 });

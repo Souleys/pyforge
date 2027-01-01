@@ -1,7 +1,7 @@
 // Per-user AI provider keys. Stored encrypted (AES-256-GCM) in the app database
 // (table api_keys) and never sent back to the browser in full: the client only
 // sees a masked hint.
-import { getDb, nowMs } from "./db";
+import { dbGet, dbRemove, dbUpdate, dbUpsert, eq, nowMs } from "./db";
 import { decryptApiKey, encryptApiKey, isEncryptedApiKey } from "./key-cipher";
 import {
   DEFAULT_GEMINI_MODEL,
@@ -55,12 +55,9 @@ export function providerModel(provider: AiProvider | null): string {
 }
 
 /** Saved key and provider for a user. The stored provider wins; old rows are detected from the key. */
-export function getUserApiKeyRecord(userId: string | null | undefined): ApiKeyRecord | null {
+export async function getUserApiKeyRecord(userId: string | null | undefined): Promise<ApiKeyRecord | null> {
   if (!userId) return null;
-  const db = getDb();
-  const row = db.prepare("SELECT api_key, provider FROM api_keys WHERE user_id = ?").get(userId) as
-    | { api_key?: unknown; provider?: unknown }
-    | undefined;
+  const row = await dbGet<{ api_key?: unknown; provider?: unknown }>("api_keys", [eq("user_id", userId)]);
   const stored = String(row?.api_key ?? "").trim();
   if (!stored) return null;
   let key: string | null;
@@ -74,7 +71,7 @@ export function getUserApiKeyRecord(userId: string | null | undefined): ApiKeyRe
     // Legacy plaintext row: keep it working and encrypt it in place.
     key = stored;
     try {
-      db.prepare("UPDATE api_keys SET api_key = ? WHERE user_id = ?").run(encryptApiKey(stored), userId);
+      await dbUpdate("api_keys", [eq("user_id", userId)], { api_key: encryptApiKey(stored) });
     } catch {
       console.error("Saved API key could not be encrypted in place.");
     }
@@ -83,8 +80,8 @@ export function getUserApiKeyRecord(userId: string | null | undefined): ApiKeyRe
   return { key, provider };
 }
 
-export function getUserApiKey(userId: string | null | undefined): string | null {
-  return getUserApiKeyRecord(userId)?.key ?? null;
+export async function getUserApiKey(userId: string | null | undefined): Promise<string | null> {
+  return (await getUserApiKeyRecord(userId))?.key ?? null;
 }
 
 /** Server-wide key (optional). AI_PROVIDER can force the provider; otherwise it is detected from the key. */
@@ -97,24 +94,26 @@ export function envApiKeyRecord(): ApiKeyRecord | null {
 }
 
 /** Save a key with its provider. When provider is omitted, it is detected from the key. */
-export function setUserApiKey(userId: string, key: string, provider?: AiProvider): AiProvider {
+export async function setUserApiKey(userId: string, key: string, provider?: AiProvider): Promise<AiProvider> {
   const chosen: AiProvider = isAiProvider(provider) ? provider : detectProvider(key);
-  getDb()
-    .prepare(
-      "INSERT INTO api_keys (user_id, api_key, provider, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET api_key = excluded.api_key, provider = excluded.provider, updated_at = excluded.updated_at"
-    )
-    .run(userId, encryptApiKey(key), chosen, nowMs());
+  await dbUpsert(
+    "api_keys",
+    { user_id: userId, api_key: encryptApiKey(key), provider: chosen, updated_at: nowMs() },
+    ["user_id"]
+  );
   return chosen;
 }
 
 /** Change the provider of a saved key by hand. Returns false when no key is saved. */
-export function updateUserApiKeyProvider(userId: string, provider: AiProvider): boolean {
-  const info = getDb().prepare("UPDATE api_keys SET provider = ?, updated_at = ? WHERE user_id = ?").run(provider, nowMs(), userId);
-  return Number(info.changes) > 0;
+export async function updateUserApiKeyProvider(userId: string, provider: AiProvider): Promise<boolean> {
+  const row = await dbGet("api_keys", [eq("user_id", userId)], { columns: ["user_id"] });
+  if (!row) return false;
+  await dbUpdate("api_keys", [eq("user_id", userId)], { provider, updated_at: nowMs() });
+  return true;
 }
 
-export function deleteUserApiKey(userId: string): void {
-  getDb().prepare("DELETE FROM api_keys WHERE user_id = ?").run(userId);
+export async function deleteUserApiKey(userId: string): Promise<void> {
+  await dbRemove("api_keys", [eq("user_id", userId)]);
 }
 
 export function maskApiKey(key: string): string {
@@ -131,8 +130,8 @@ export function validateApiKey(raw: unknown): { ok: true; key: string } | { ok: 
   return { ok: true, key };
 }
 
-export function apiKeyStatus(userId: string): ApiKeyStatus {
-  const userRec = getUserApiKeyRecord(userId);
+export async function apiKeyStatus(userId: string): Promise<ApiKeyStatus> {
+  const userRec = await getUserApiKeyRecord(userId);
   if (userRec) {
     return {
       configured: true,

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { getDb, nowMs, parseJson } from "./db";
+import { dbAll, dbGet, dbInsert, dbUpdate, eq, nowMs, parseJson } from "./db";
 import { INTERVIEW_QUESTIONS, INTERVIEW_ROLES } from "./curriculum";
 import type { InterviewQuestion } from "./curriculum/types";
 import { aiConfig, chatComplete, extractJson } from "./ai";
@@ -83,20 +83,29 @@ function pickForRole(role: string): InterviewQuestion[] {
   return picked.slice(0, 6);
 }
 
-function startInterview(userId: string, role: string): InterviewView {
+async function startInterview(userId: string, role: string): Promise<InterviewView> {
   const validRole = INTERVIEW_ROLES.includes(role) ? role : INTERVIEW_ROLES[0];
   const questions = pickForRole(validRole);
   const id = randomUUID();
-  const mode: "ai" | "guided" = aiConfig(userId).configured ? "ai" : "guided";
+  const mode: "ai" | "guided" = (await aiConfig(userId)).configured ? "ai" : "guided";
   const now = nowMs();
-  getDb()
-    .prepare("INSERT INTO interviews (id, user_id, role, mode, status, questions_json, answers_json, score, feedback_json, created_at) VALUES (?, ?, ?, ?, 'in_progress', ?, '[]', 0, '{}', ?)")
-    .run(id, userId, validRole, mode, JSON.stringify(questions), now);
-  return toView(getRow(userId, id) as Row);
+  await dbInsert("interviews", {
+    id,
+    user_id: userId,
+    role: validRole,
+    mode,
+    status: "in_progress",
+    questions_json: JSON.stringify(questions),
+    answers_json: "[]",
+    score: 0,
+    feedback_json: "{}",
+    created_at: now,
+  });
+  return toView((await getRow(userId, id)) as Row);
 }
 
-function getRow(userId: string, id: string): Row | undefined {
-  return getDb().prepare("SELECT * FROM interviews WHERE id = ? AND user_id = ?").get(id, userId) as Row | undefined;
+async function getRow(userId: string, id: string): Promise<Row | undefined> {
+  return dbGet<Row>("interviews", [eq("id", id), eq("user_id", userId)]);
 }
 
 function toView(row: Row): InterviewView {
@@ -120,15 +129,16 @@ function toView(row: Row): InterviewView {
   };
 }
 
-export function getInterview(userId: string, id: string): InterviewView | null {
-  const row = getRow(userId, id);
+export async function getInterview(userId: string, id: string): Promise<InterviewView | null> {
+  const row = await getRow(userId, id);
   return row ? toView(row) : null;
 }
 
-export function listInterviews(userId: string): { id: string; role: string; score: number; completedAt: number | null; status: string }[] {
-  const rows = getDb()
-    .prepare("SELECT id, role, score, completed_at, status FROM interviews WHERE user_id = ? ORDER BY created_at DESC")
-    .all(userId) as Row[];
+export async function listInterviews(userId: string): Promise<{ id: string; role: string; score: number; completedAt: number | null; status: string }[]> {
+  const rows = await dbAll<Row>("interviews", [eq("user_id", userId)], {
+    columns: ["id", "role", "score", "completed_at", "status"],
+    order: [{ col: "created_at", asc: false }],
+  });
   return rows.map((r) => ({
     id: String(r.id),
     role: String(r.role),
@@ -138,17 +148,15 @@ export function listInterviews(userId: string): { id: string; role: string; scor
   }));
 }
 
-export function saveInterviewAnswer(userId: string, id: string, answer: string): InterviewView | null {
-  const row = getRow(userId, id);
+export async function saveInterviewAnswer(userId: string, id: string, answer: string): Promise<InterviewView | null> {
+  const row = await getRow(userId, id);
   if (!row) return null;
   if (row.status === "completed") return toView(row);
   const questions = parseJson<InterviewQuestion[]>(String(row.questions_json ?? "[]"), []);
   const answers = parseJson<string[]>(String(row.answers_json ?? "[]"), []);
   answers.push(String(answer ?? "").slice(0, 6000));
-  getDb()
-    .prepare("UPDATE interviews SET answers_json = ? WHERE id = ? AND user_id = ?")
-    .run(JSON.stringify(answers.slice(0, questions.length)), id, userId);
-  return toView(getRow(userId, id) as Row);
+  await dbUpdate("interviews", [eq("id", id), eq("user_id", userId)], { answers_json: JSON.stringify(answers.slice(0, questions.length)) });
+  return toView((await getRow(userId, id)) as Row);
 }
 
 function tokens(s: string): string[] {
@@ -192,7 +200,7 @@ function band(score: number): string {
 }
 
 async function aiEvaluate(questions: InterviewQuestion[], answers: string[], userId?: string | null): Promise<{ items: { id: string; score: number; feedback: string }[] } | null> {
-  const cfg = aiConfig(userId);
+  const cfg = await aiConfig(userId);
   if (!cfg.configured) return null;
   const payload = questions.map((q, i) => ({ id: q.id, question: q.question, keyPoints: q.keyPoints, modelAnswer: q.modelAnswer, answer: answers[i] ?? "" }));
   const messages = [
@@ -210,7 +218,7 @@ async function aiEvaluate(questions: InterviewQuestion[], answers: string[], use
 }
 
 export async function finishInterview(userId: string, id: string): Promise<{ ok: boolean; error?: string; interview?: InterviewView; xpAwarded?: number; newAchievements?: string[] }> {
-  const row = getRow(userId, id);
+  const row = await getRow(userId, id);
   if (!row) return { ok: false, error: "Interview not found." };
   if (row.status === "completed") return { ok: true, interview: toView(row), xpAwarded: 0, newAchievements: [] };
   const questions = parseJson<InterviewQuestion[]>(String(row.questions_json ?? "[]"), []);
@@ -220,7 +228,7 @@ export async function finishInterview(userId: string, id: string): Promise<{ ok:
   let aiItems: { id: string; score: number; feedback: string }[] | null = null;
   let aiNotice: string | undefined;
   if (row.mode === "ai") {
-    if (!aiConfig(userId).configured) {
+    if (!(await aiConfig(userId)).configured) {
       aiNotice = "The AI key was removed before scoring, so the deterministic rubric was used.";
     } else {
       try {
@@ -270,12 +278,15 @@ export async function finishInterview(userId: string, id: string): Promise<{ ok:
 
   const feedback: InterviewFeedback = { overall, items, strengths, improvements, mode: row.mode === "ai" && aiItems ? "ai" : "guided-rubric", aiNotice };
   const now = nowMs();
-  getDb()
-    .prepare("UPDATE interviews SET status = 'completed', score = ?, feedback_json = ?, completed_at = ? WHERE id = ? AND user_id = ?")
-    .run(overall, JSON.stringify(feedback), now, id, userId);
-  const xpAwarded = applyXp(userId, 80, `Mock interview: ${row.role}`, `interview:${id}`);
-  const newAchievements = evaluateAchievements(userId);
-  return { ok: true, interview: toView(getRow(userId, id) as Row), xpAwarded, newAchievements };
+  await dbUpdate("interviews", [eq("id", id), eq("user_id", userId)], {
+    status: "completed",
+    score: overall,
+    feedback_json: JSON.stringify(feedback),
+    completed_at: now,
+  });
+  const xpAwarded = await applyXp(userId, 80, `Mock interview: ${row.role}`, `interview:${id}`);
+  const newAchievements = await evaluateAchievements(userId);
+  return { ok: true, interview: toView((await getRow(userId, id)) as Row), xpAwarded, newAchievements };
 }
 
 export { startInterview };

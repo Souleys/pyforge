@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { getDb, nowMs, parseJson } from "./db";
+import { dbAll, dbGet, dbInsert, dbUpsert, eq, nowMs, parseJson } from "./db";
 import { BOSS_MAP, LESSON_MAP, PROJECT_MAP, SIDE_MAP } from "./curriculum";
 import { applyXp } from "./xp";
 import { evaluateAchievements } from "./achievements";
@@ -20,24 +20,23 @@ function fail(error: string): ActionResult {
   return { ok: false, error, xp: 0, newAchievements: [] };
 }
 
-function completedLessons(userId: string): Set<string> {
-  const rows = getDb().prepare("SELECT lesson_id FROM lesson_progress WHERE user_id = ? AND completed = 1").all(userId) as Row[];
+async function completedLessons(userId: string): Promise<Set<string>> {
+  const rows = await dbAll<Row>("lesson_progress", [eq("user_id", userId), eq("completed", 1)], { columns: ["lesson_id"] });
   return new Set(rows.map((r) => String(r.lesson_id)));
 }
 
 // ---------------------------------------------------------------- Projects
 
-export function projectAction(userId: string, projectId: string, body: Record<string, unknown>): ActionResult {
+export async function projectAction(userId: string, projectId: string, body: Record<string, unknown>): Promise<ActionResult> {
   const project = PROJECT_MAP[projectId];
   if (!project) return fail("Project not found.");
-  const done = completedLessons(userId);
+  const done = await completedLessons(userId);
   const missing = project.requires.filter((r) => !done.has(r));
   if (missing.length > 0) {
     return fail(`Finish these lessons first: ${missing.map((m) => LESSON_MAP[m]?.title ?? m).join(", ")}.`);
   }
-  const db = getDb();
   const now = nowMs();
-  const row = (db.prepare("SELECT * FROM project_progress WHERE user_id = ? AND project_id = ?").get(userId, projectId) as Row | undefined) ?? {};
+  const row = (await dbGet<Row>("project_progress", [eq("user_id", userId), eq("project_id", projectId)])) ?? {};
   const milestones = parseJson<string[]>(String(row.milestones_json ?? "[]"), []);
   const requirements = parseJson<number[]>(String(row.requirements_json ?? "[]"), []);
   const evaluation = parseJson<string[]>(String(row.evaluation_json ?? "[]"), []);
@@ -57,7 +56,7 @@ export function projectAction(userId: string, projectId: string, body: Record<st
     if (idx >= 0) milestones.splice(idx, 1);
     else {
       milestones.push(id);
-      const got = applyXp(userId, 8, `Milestone: ${project.title}`, `project:${projectId}:ms:${id}`);
+      const got = await applyXp(userId, 8, `Milestone: ${project.title}`, `project:${projectId}:ms:${id}`);
       if (got > 0) message = `Milestone reached: +${got} XP.`;
       xp += got;
     }
@@ -101,7 +100,7 @@ export function projectAction(userId: string, projectId: string, body: Record<st
       if (!wasCompleted) {
         status = "completed";
         completed = true;
-        const got = applyXp(userId, project.xp, `Project complete: ${project.title}`, `project:${projectId}:complete`);
+        const got = await applyXp(userId, project.xp, `Project complete: ${project.title}`, `project:${projectId}:complete`);
         xp += got;
         message = `Project complete! +${got} XP. Add a repository link if you published it — employers look for evidence.`;
       } else {
@@ -112,37 +111,39 @@ export function projectAction(userId: string, projectId: string, body: Record<st
     return fail("Unknown action.");
   }
 
-  db.prepare(
-    `INSERT INTO project_progress (user_id, project_id, milestones_json, requirements_json, evaluation_json, repo_url, notes, status, started_at, completed_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id, project_id) DO UPDATE SET
-       milestones_json = excluded.milestones_json, requirements_json = excluded.requirements_json,
-       evaluation_json = excluded.evaluation_json, repo_url = excluded.repo_url, notes = excluded.notes,
-       status = excluded.status, started_at = COALESCE(project_progress.started_at, excluded.started_at),
-       completed_at = COALESCE(project_progress.completed_at, excluded.completed_at), updated_at = excluded.updated_at`
-  ).run(
-    userId,
-    projectId,
-    JSON.stringify(milestones),
-    JSON.stringify(requirements),
-    JSON.stringify(evaluation),
-    repoUrl,
-    notes,
-    status,
-    status === "not_started" ? null : now,
-    completed ? now : null,
-    now
+  const startedAt = row.started_at != null ? Number(row.started_at) : status === "not_started" ? null : now;
+  const completedAt = row.completed_at != null ? Number(row.completed_at) : completed ? now : null;
+  await dbUpsert(
+    "project_progress",
+    {
+      user_id: userId,
+      project_id: projectId,
+      milestones_json: JSON.stringify(milestones),
+      requirements_json: JSON.stringify(requirements),
+      evaluation_json: JSON.stringify(evaluation),
+      repo_url: repoUrl,
+      notes,
+      status,
+      started_at: startedAt,
+      completed_at: completedAt,
+      updated_at: now,
+    },
+    ["user_id", "project_id"]
   );
-  const newAchievements = evaluateAchievements(userId);
+  const newAchievements = await evaluateAchievements(userId);
   return { ok: true, xp, newAchievements, message, completed };
 }
 
 // ---------------------------------------------------------------- Bosses
 
-export function submitBoss(userId: string, bossId: string, body: Record<string, unknown>): ActionResult & { passed?: boolean; score?: number } {
+export async function submitBoss(
+  userId: string,
+  bossId: string,
+  body: Record<string, unknown>
+): Promise<ActionResult & { passed?: boolean; score?: number }> {
   const boss = BOSS_MAP[bossId];
   if (!boss) return fail("Boss not found.");
-  const done = completedLessons(userId);
+  const done = await completedLessons(userId);
   const missing = boss.requires.filter((r) => !done.has(r));
   if (missing.length > 0) {
     return fail(`Complete all lessons in this level first: ${missing.map((m) => LESSON_MAP[m]?.title ?? m).join(", ")}.`);
@@ -152,20 +153,19 @@ export function submitBoss(userId: string, bossId: string, body: Record<string, 
   const pct = Math.round((score / total) * 100);
   const challengePassed = Boolean(body.challengePassed);
   const passed = challengePassed && pct >= boss.passPercent;
-  const db = getDb();
-  db.prepare("INSERT INTO boss_attempts (user_id, boss_id, score, passed, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
-    userId,
-    bossId,
-    pct,
-    passed ? 1 : 0,
-    JSON.stringify({ quizScore: score, quizTotal: total, quizPct: pct, challengePassed, answers: body.answers ?? [] }).slice(0, 20000),
-    nowMs()
-  );
+  await dbInsert("boss_attempts", {
+    user_id: userId,
+    boss_id: bossId,
+    score: pct,
+    passed: passed ? 1 : 0,
+    detail_json: JSON.stringify({ quizScore: score, quizTotal: total, quizPct: pct, challengePassed, answers: body.answers ?? [] }).slice(0, 20000),
+    created_at: nowMs(),
+  });
   let xp = 0;
   if (passed) {
-    xp = applyXp(userId, boss.xp, `Boss defeated: ${boss.title}`, `boss:${bossId}:pass`);
+    xp = await applyXp(userId, boss.xp, `Boss defeated: ${boss.title}`, `boss:${bossId}:pass`);
   }
-  const newAchievements = evaluateAchievements(userId);
+  const newAchievements = await evaluateAchievements(userId);
   return {
     ok: true,
     passed,
@@ -184,29 +184,27 @@ export function submitBoss(userId: string, bossId: string, body: Record<string, 
 
 // ---------------------------------------------------------------- Side quests
 
-export function recordSideResult(userId: string, sideId: string, body: Record<string, unknown>): ActionResult & { passed?: boolean } {
+export async function recordSideResult(userId: string, sideId: string, body: Record<string, unknown>): Promise<ActionResult & { passed?: boolean }> {
   const side = SIDE_MAP[sideId];
   if (!side) return fail("Side quest not found.");
   const passed = Boolean(body.passed);
   const hints = Math.max(0, Math.floor(Number(body.hintsUsed) || 0));
   const sol = Boolean(body.solutionViewed);
-  getDb()
-    .prepare(
-      "INSERT INTO exercise_attempts (user_id, exercise_id, lesson_id, kind, passed, code, hints_used, solution_viewed, duration, passed_tests, total_tests, created_at) VALUES (?, ?, 'side', 'side', ?, ?, ?, ?, ?, ?, ?, ?)"
-    )
-    .run(
-      userId,
-      sideId,
-      passed ? 1 : 0,
-      String(body.code ?? "").slice(0, 20000),
-      hints,
-      sol ? 1 : 0,
-      Math.max(0, Math.min(900, Math.floor(Number(body.durationSec) || 0))),
-      Math.max(0, Math.floor(Number(body.passedTests) || 0)),
-      Math.max(0, Math.floor(Number(body.totalTests) || 0)),
-      nowMs()
-    );
-  const newAchievements = evaluateAchievements(userId);
+  await dbInsert("exercise_attempts", {
+    user_id: userId,
+    exercise_id: sideId,
+    lesson_id: "side",
+    kind: "side",
+    passed: passed ? 1 : 0,
+    code: String(body.code ?? "").slice(0, 20000),
+    hints_used: hints,
+    solution_viewed: sol ? 1 : 0,
+    duration: Math.max(0, Math.min(900, Math.floor(Number(body.durationSec) || 0))),
+    passed_tests: Math.max(0, Math.floor(Number(body.passedTests) || 0)),
+    total_tests: Math.max(0, Math.floor(Number(body.totalTests) || 0)),
+    created_at: nowMs(),
+  });
+  const newAchievements = await evaluateAchievements(userId);
   return {
     ok: true,
     passed,
@@ -220,12 +218,10 @@ export function recordSideResult(userId: string, sideId: string, body: Record<st
 
 // ---------------------------------------------------------------- Career report
 
-export function saveCareerReport(userId: string): { ok: boolean; report: ReturnType<typeof computeCareer>; createdAt: number } {
-  const career = computeCareer(userId);
+export async function saveCareerReport(userId: string): Promise<{ ok: boolean; report: Awaited<ReturnType<typeof computeCareer>>; createdAt: number }> {
+  const career = await computeCareer(userId);
   const now = nowMs();
-  getDb()
-    .prepare("INSERT INTO career_reports (id, user_id, report_json, created_at) VALUES (?, ?, ?, ?)")
-    .run(randomUUID(), userId, JSON.stringify(career), now);
-  evaluateAchievements(userId);
+  await dbInsert("career_reports", { id: randomUUID(), user_id: userId, report_json: JSON.stringify(career), created_at: now });
+  await evaluateAchievements(userId);
   return { ok: true, report: career, createdAt: now };
 }

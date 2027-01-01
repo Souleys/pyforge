@@ -1,18 +1,19 @@
-import { dayKey, getDb, nowMs } from "./db";
+import { dbAll, dbCount, dbGet, dbInsertIgnore, dayKey, eq } from "./db";
 import { longestStreakFromDays, streakFromDays } from "./gamification";
 import { ALL_LESSONS, PROJECT_MAP } from "./curriculum";
 
 type Row = Record<string, unknown>;
 
-export function activityDays(userId: string): string[] {
-  const rows = getDb()
-    .prepare("SELECT day FROM activity_days WHERE user_id = ? AND (seconds > 0 OR xp > 0) ORDER BY day")
-    .all(userId) as Row[];
-  return rows.map((r) => String(r.day));
+export async function activityDays(userId: string): Promise<string[]> {
+  const rows = await dbAll<Row>("activity_days", [eq("user_id", userId)]);
+  return rows
+    .filter((r) => Number(r.seconds ?? 0) > 0 || Number(r.xp ?? 0) > 0)
+    .map((r) => String(r.day))
+    .sort();
 }
 
-export function streakInfo(userId: string): { streak: number; longest: number; activeToday: boolean } {
-  const days = activityDays(userId);
+export async function streakInfo(userId: string): Promise<{ streak: number; longest: number; activeToday: boolean }> {
+  const days = await activityDays(userId);
   const today = dayKey();
   const yesterday = dayKey(Date.now(), -1);
   const streak = streakFromDays(days, today, yesterday);
@@ -20,42 +21,42 @@ export function streakInfo(userId: string): { streak: number; longest: number; a
   return { streak, longest, activeToday: days.includes(today) };
 }
 
-function count(db: ReturnType<typeof getDb>, sql: string, ...params: (string | number)[]): number {
-  const row = db.prepare(sql).get(...params) as Row | undefined;
-  return Number(Object.values(row ?? {})[0] ?? 0);
-}
-
 /** Unlock any achievements whose conditions are now demonstrated. Returns newly unlocked ids. */
-export function evaluateAchievements(userId: string): string[] {
-  const db = getDb();
-  const xp = count(db, "SELECT COALESCE(SUM(amount), 0) AS t FROM xp_events WHERE user_id = ?", userId);
-  const doneRows = db.prepare("SELECT lesson_id FROM lesson_progress WHERE user_id = ? AND completed = 1").all(userId) as Row[];
+export async function evaluateAchievements(userId: string): Promise<string[]> {
+  const [xpRows, doneRows, attemptRows, projectRows, bossRows, quizRows, interviewRows, reportCount, exAttemptCount, exXpRows, questRows, streak] =
+    await Promise.all([
+      dbAll<Row>("xp_events", [eq("user_id", userId)], { columns: ["amount"] }),
+      dbAll<Row>("lesson_progress", [eq("user_id", userId), eq("completed", 1)], { columns: ["lesson_id"] }),
+      dbAll<Row>("exercise_attempts", [eq("user_id", userId), eq("kind", "independent"), eq("passed", 1), eq("solution_viewed", 0)], {
+        columns: ["lesson_id", "hints_used"],
+      }),
+      dbAll<Row>("project_progress", [eq("user_id", userId), eq("status", "completed")], { columns: ["project_id", "repo_url"] }),
+      dbAll<Row>("boss_attempts", [eq("user_id", userId), eq("passed", 1)], { columns: ["boss_id"] }),
+      dbAll<Row>("quiz_attempts", [eq("user_id", userId)], { columns: ["score", "total"] }),
+      dbAll<Row>("interviews", [eq("user_id", userId), eq("status", "completed")], { columns: ["score"] }),
+      dbCount("career_reports", [eq("user_id", userId)]),
+      dbCount("exercise_attempts", [eq("user_id", userId)]),
+      dbAll<Row>("xp_events", [eq("user_id", userId)], { columns: ["source"] }),
+      dbAll<Row>("quests", [eq("user_id", userId)], { columns: ["id", "kind", "claimed_at"] }),
+      streakInfo(userId),
+    ]);
+
+  const xp = xpRows.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
   const done = new Set(doneRows.map((r) => String(r.lesson_id)));
-  const cleanZeroHint = db
-    .prepare(
-      "SELECT DISTINCT lesson_id FROM exercise_attempts WHERE user_id = ? AND kind = 'independent' AND passed = 1 AND solution_viewed = 0 AND hints_used = 0"
-    )
-    .all(userId) as Row[];
-  const cleanLoose = db
-    .prepare(
-      "SELECT DISTINCT lesson_id FROM exercise_attempts WHERE user_id = ? AND kind = 'independent' AND passed = 1 AND solution_viewed = 0 AND hints_used <= 1"
-    )
-    .all(userId) as Row[];
-  const cleanLooseCount = cleanLoose.filter((r) => r.lesson_id !== "side").length;
-  const projectRows = db.prepare("SELECT project_id, repo_url FROM project_progress WHERE user_id = ? AND status = 'completed'").all(userId) as Row[];
-  const bossCount = count(db, "SELECT COUNT(DISTINCT boss_id) AS c FROM boss_attempts WHERE user_id = ? AND passed = 1", userId);
-  const quizPass = count(db, "SELECT COUNT(*) AS c FROM quiz_attempts WHERE user_id = ? AND CAST(score AS REAL) / total >= 0.7", userId);
-  const interviewRows = db.prepare("SELECT score FROM interviews WHERE user_id = ? AND status = 'completed'").all(userId) as Row[];
-  const reportCount = count(db, "SELECT COUNT(*) AS c FROM career_reports WHERE user_id = ?", userId);
-  const activityCount = count(db, "SELECT COUNT(*) AS c FROM exercise_attempts WHERE user_id = ?", userId) +
-    count(db, "SELECT COUNT(*) AS c FROM xp_events WHERE user_id = ? AND source LIKE 'lesson:%:ex:%'", userId);
-  const debugQuestCount = count(
-    db,
-    "SELECT COUNT(*) AS c FROM quests WHERE user_id = ? AND kind = 'side' AND claimed_at IS NOT NULL AND id LIKE '%:sq-debug%'",
-    userId
-  );
-  const { streak, longest } = streakInfo(userId);
-  const bestStreak = Math.max(streak, longest);
+  const zeroHintLessons = new Set(attemptRows.filter((r) => Number(r.hints_used) === 0).map((r) => String(r.lesson_id)));
+  const looseLessons = new Set(attemptRows.filter((r) => Number(r.hints_used) <= 1).map((r) => String(r.lesson_id)));
+  const cleanLooseCount = [...looseLessons].filter((id) => id !== "side").length;
+  const bossCount = new Set(bossRows.map((r) => String(r.boss_id))).size;
+  const quizPass = quizRows.filter((r) => Number(r.score) / Math.max(1, Number(r.total)) >= 0.7).length;
+  const interviewCount = interviewRows.length;
+  const interviewAce = interviewRows.some((r) => Number(r.score ?? 0) >= 80);
+  const activityCount =
+    exAttemptCount + exXpRows.filter((r) => String(r.source ?? "").startsWith("lesson:") && String(r.source ?? "").includes(":ex:")).length;
+  const debugQuestCount = questRows.filter(
+    (r) => String(r.kind) === "side" && r.claimed_at !== null && r.claimed_at !== undefined && String(r.id).includes(":sq-debug")
+  ).length;
+  const { streak: currentStreak, longest } = streak;
+  const bestStreak = Math.max(currentStreak, longest);
 
   const levelsDone = (maxLevel: number) => {
     const ls = ALL_LESSONS.filter((l) => l.level <= maxLevel);
@@ -70,7 +71,7 @@ export function evaluateAchievements(userId: string): string[] {
     first_lesson: done.size > 0,
     first_loop: done.has("l2-4"),
     first_function: done.has("l4-1"),
-    no_hint_solve: cleanLoose.length > 0 && cleanZeroHint.filter((r) => r.lesson_id !== "side").length > 0,
+    no_hint_solve: looseLessons.size > 0 && [...zeroHintLessons].some((id) => id !== "side"),
     independent_five: cleanLooseCount >= 5,
     debugger: debugQuestCount > 0,
     first_project: projectRows.length > 0,
@@ -87,23 +88,19 @@ export function evaluateAchievements(userId: string): string[] {
     xp_1000: xp >= 1000,
     xp_5000: xp >= 5000,
     first_capstone: hasCapstone,
-    first_interview: interviewRows.length >= 1,
-    interview_ace: interviewRows.some((r) => Number(r.score) >= 80),
+    first_interview: interviewCount >= 1,
+    interview_ace: interviewAce,
     report_ready: reportCount >= 1,
     all_core: levelsDone(10),
   };
 
-  const owned = new Set(
-    (db.prepare("SELECT achievement_id FROM achievements WHERE user_id = ?").all(userId) as Row[]).map((r) =>
-      String(r.achievement_id)
-    )
-  );
+  const ownedRows = await dbAll<Row>("achievements", [eq("user_id", userId)], { columns: ["achievement_id"] });
+  const owned = new Set(ownedRows.map((r) => String(r.achievement_id)));
   const unlocked: string[] = [];
-  const insert = db.prepare("INSERT OR IGNORE INTO achievements (user_id, achievement_id, unlocked_at) VALUES (?, ?, ?)");
   for (const [id, condition] of Object.entries(rules)) {
     if (condition && !owned.has(id)) {
-      insert.run(userId, id, nowMs());
-      unlocked.push(id);
+      const inserted = await dbInsertIgnore("achievements", { user_id: userId, achievement_id: id, unlocked_at: Date.now() }, ["user_id", "achievement_id"]);
+      if (inserted) unlocked.push(id);
     }
   }
   return unlocked;

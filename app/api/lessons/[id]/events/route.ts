@@ -24,9 +24,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
   const type = String(body.type ?? "");
   if (!ALLOWED.has(type)) return Response.json({ error: "Unknown event type." }, { status: 400 });
   try {
-    const result = recordLessonEvent(user.id, id, body as unknown as LessonEvent);
+    const result = await recordLessonEvent(user.id, id, body as unknown as LessonEvent);
     if (!result.ok) return Response.json({ error: result.message ?? "Could not record the event." }, { status: 400 });
-    return Response.json({ result, state: getState(user.id) });
+    return Response.json({ result, state: await getState(user.id) });
   } catch (err) {
     console.error("lesson event error", err);
     return Response.json({ error: "Could not save your progress. Try again." }, { status: 500 });

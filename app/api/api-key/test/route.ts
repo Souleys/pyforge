@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export async function POST() {
   const user = await requireApiUser();
   if (isResponse(user)) return user;
-  if (!aiConfig(user.id).configured) {
+  if (!(await aiConfig(user.id)).configured) {
     return Response.json({ ok: false, status: null, reason: "no key", detail: "No API key is saved.", error: "No API key is saved." }, { status: 400 });
   }
   try {

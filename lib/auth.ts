@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { randomBytes, randomUUID, scryptSync, timingSafeEqual } from "node:crypto";
-import { getDb, nowMs } from "./db";
+import { dbGet, dbInsert, dbRemove, dbUpdate, eq, lt, nowMs } from "./db";
 
 export const SESSION_COOKIE = "pyforge_session";
 const SESSION_DAYS = 30;
@@ -27,32 +27,37 @@ export function verifyPassword(password: string, stored: string): boolean {
   return expected.length === given.length && timingSafeEqual(expected, given);
 }
 
-export function createUser(email: string, name: string, password: string) {
-  const db = getDb();
+export async function createUser(email: string, name: string, password: string): Promise<UserRow> {
   const id = randomUUID();
   const normalized = email.trim().toLowerCase();
   const now = nowMs();
-  db.prepare(
-    "INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?, ?, ?, ?, ?)"
-  ).run(id, normalized, name.trim(), hashPassword(password), now);
-  db.prepare("INSERT INTO preferences (user_id) VALUES (?)").run(id);
-  return db.prepare("SELECT * FROM users WHERE id = ?").get(id) as UserRow;
+  await dbInsert("users", {
+    id,
+    email: normalized,
+    name: name.trim(),
+    password_hash: hashPassword(password),
+    created_at: now,
+  });
+  await dbInsert("preferences", { user_id: id });
+  const user = await dbGet<UserRow>("users", [eq("id", id)]);
+  if (!user) throw new Error("Could not create the user.");
+  return user;
 }
 
-export function findUserByEmail(email: string): UserRow | undefined {
-  return getDb()
-    .prepare("SELECT * FROM users WHERE email = ?")
-    .get(email.trim().toLowerCase()) as UserRow | undefined;
+export async function findUserByEmail(email: string): Promise<UserRow | undefined> {
+  return dbGet<UserRow>("users", [eq("email", email.trim().toLowerCase())]);
 }
 
-export function createSession(userId: string): string {
+export async function createSession(userId: string): Promise<string> {
   const token = randomBytes(32).toString("hex");
   const now = nowMs();
-  getDb()
-    .prepare("INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)")
-    .run(token, userId, now + SESSION_DAYS * 86400000, now);
-  const store = getDb();
-  store.prepare("DELETE FROM sessions WHERE expires_at < ?").run(now);
+  await dbInsert("sessions", {
+    token,
+    user_id: userId,
+    expires_at: now + SESSION_DAYS * 86400000,
+    created_at: now,
+  });
+  await dbRemove("sessions", [lt("expires_at", now)]);
   return token;
 }
 
@@ -71,7 +76,7 @@ export async function clearSession() {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (token) {
-    getDb().prepare("DELETE FROM sessions WHERE token = ?").run(token);
+    await dbRemove("sessions", [eq("token", token)]);
   }
   jar.delete(SESSION_COOKIE);
 }
@@ -80,18 +85,13 @@ export async function getSessionUser(): Promise<UserRow | null> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const db = getDb();
-  const session = db.prepare("SELECT user_id, expires_at FROM sessions WHERE token = ?").get(token) as
-    | { user_id: string; expires_at: number }
-    | undefined;
+  const session = await dbGet<{ user_id: string; expires_at: number }>("sessions", [eq("token", token)]);
   if (!session) return null;
-  if (session.expires_at < nowMs()) {
-    db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+  if (Number(session.expires_at) < nowMs()) {
+    await dbRemove("sessions", [eq("token", token)]);
     return null;
   }
-  const user = db.prepare("SELECT * FROM users WHERE id = ?").get(session.user_id) as
-    | UserRow
-    | undefined;
+  const user = await dbGet<UserRow>("users", [eq("id", session.user_id)]);
   return user ?? null;
 }
 
@@ -116,14 +116,11 @@ export type ChangePasswordResult = "ok" | "wrong_password" | "not_found";
  * the user is deleted, so other devices must sign in again. The caller creates a
  * fresh session for the current device.
  */
-export function changeUserPassword(userId: string, currentPassword: string, newPassword: string): ChangePasswordResult {
-  const db = getDb();
-  const row = db.prepare("SELECT password_hash FROM users WHERE id = ?").get(userId) as
-    | { password_hash?: string }
-    | undefined;
+export async function changeUserPassword(userId: string, currentPassword: string, newPassword: string): Promise<ChangePasswordResult> {
+  const row = await dbGet<{ password_hash?: string }>("users", [eq("id", userId)]);
   if (!row?.password_hash) return "not_found";
   if (!verifyPassword(currentPassword, row.password_hash)) return "wrong_password";
-  db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(newPassword), userId);
-  db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+  await dbUpdate("users", [eq("id", userId)], { password_hash: hashPassword(newPassword) });
+  await dbRemove("sessions", [eq("user_id", userId)]);
   return "ok";
 }

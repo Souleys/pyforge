@@ -7,6 +7,9 @@ import path from "node:path";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "pyforge-security-"));
 process.env.DATA_DIR = tmp;
 process.env.KEY_ENCRYPTION_KEY = "";
+// This check always uses the temporary local SQLite database.
+delete process.env.SUPABASE_URL;
+delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 const problems: string[] = [];
 function check(ok: boolean, message: string) {
@@ -23,7 +26,7 @@ function cleanup() {
 
 async function main() {
   const { rateLimit, resetRateLimit } = await import("../lib/rate-limit");
-  const { getDb } = await import("../lib/db");
+  const { dbGet, dbInsert, dbUpdate, eq } = await import("../lib/db");
   const { setUserApiKey, getUserApiKey, getUserApiKeyRecord, apiKeyStatus } = await import("../lib/api-keys");
   const { decryptApiKey, isEncryptedApiKey, encryptApiKey } = await import("../lib/key-cipher");
 
@@ -47,19 +50,19 @@ async function main() {
   check(decryptApiKey("enc:v1:AAAA") === null, "corrupt ciphertext must not decrypt");
 
   // 3. Database round trip: stored value is encrypted, record decrypts it.
-  const db = getDb();
-  db.prepare("INSERT INTO users (id, email, name, password_hash, created_at) VALUES ('u1','a@b.c','A','x',1)").run();
-  setUserApiKey("u1", plain);
-  const raw = (db.prepare("SELECT api_key FROM api_keys WHERE user_id = 'u1'").get() as { api_key: string }).api_key;
+  await dbInsert("users", { id: "u1", email: "a@b.c", name: "A", password_hash: "x", created_at: 1 });
+  await setUserApiKey("u1", plain);
+  const raw = String((await dbGet<{ api_key: string }>("api_keys", [eq("user_id", "u1")]))?.api_key ?? "");
   check(isEncryptedApiKey(raw) && !raw.includes(plain), "database row must hold ciphertext, not the key");
-  check(getUserApiKey("u1") === plain, "getUserApiKey must decrypt the saved key");
-  check(getUserApiKeyRecord("u1")?.key === plain, "getUserApiKeyRecord must decrypt the saved key");
-  check(apiKeyStatus("u1").hint === "••••••••7890", `masked hint must use last 4 chars, got ${apiKeyStatus("u1").hint}`);
+  check((await getUserApiKey("u1")) === plain, "getUserApiKey must decrypt the saved key");
+  check((await getUserApiKeyRecord("u1"))?.key === plain, "getUserApiKeyRecord must decrypt the saved key");
+  const status = await apiKeyStatus("u1");
+  check(status.hint === "••••••••7890", `masked hint must use last 4 chars, got ${status.hint}`);
 
   // 4. Legacy plaintext row still works and is encrypted in place.
-  db.prepare("UPDATE api_keys SET api_key = ? WHERE user_id = 'u1'").run("AIzaLegacyPlainKey123456");
-  check(getUserApiKey("u1") === "AIzaLegacyPlainKey123456", "legacy plaintext key must still work");
-  const migrated = (db.prepare("SELECT api_key FROM api_keys WHERE user_id = 'u1'").get() as { api_key: string }).api_key;
+  await dbUpdate("api_keys", [eq("user_id", "u1")], { api_key: "AIzaLegacyPlainKey123456" });
+  check((await getUserApiKey("u1")) === "AIzaLegacyPlainKey123456", "legacy plaintext key must still work");
+  const migrated = String((await dbGet<{ api_key: string }>("api_keys", [eq("user_id", "u1")]))?.api_key ?? "");
   check(isEncryptedApiKey(migrated) && !migrated.includes("AIzaLegacyPlainKey"), "legacy plaintext row must be encrypted in place");
 
   // 5. KEY_ENCRYPTION_KEY is used when set.

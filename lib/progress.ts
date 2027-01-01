@@ -1,4 +1,4 @@
-import { getDb, nowMs, dayKey, parseJson } from "./db";
+import { dbAll, dbGet, dbInsert, dbInsertIgnore, dbUpdate, dbUpsert, dayKey, eq, nowMs, parseJson } from "./db";
 import {
   ALL_LESSONS,
   LESSON_MAP,
@@ -53,10 +53,10 @@ function normalizeReadAloudVoice(value: string): string {
   return value;
 }
 
-export function getPreferences(userId: string): PreferencesView {
-  const row = getDb().prepare("SELECT * FROM preferences WHERE user_id = ?").get(userId) as Row | undefined;
+export async function getPreferences(userId: string): Promise<PreferencesView> {
+  const row = await dbGet<Row>("preferences", [eq("user_id", userId)]);
   if (!row) {
-    getDb().prepare("INSERT OR IGNORE INTO preferences (user_id) VALUES (?)").run(userId);
+    await dbInsertIgnore("preferences", { user_id: userId }, ["user_id"]);
     return getPreferences(userId);
   }
   return {
@@ -72,8 +72,8 @@ export function getPreferences(userId: string): PreferencesView {
   };
 }
 
-export function updatePreferences(userId: string, patch: Record<string, unknown>): PreferencesView {
-  const cur = getPreferences(userId);
+export async function updatePreferences(userId: string, patch: Record<string, unknown>): Promise<PreferencesView> {
+  const cur = await getPreferences(userId);
   const next: PreferencesView = { ...cur };
   if (typeof patch.dailyGoalMinutes === "number") next.dailyGoalMinutes = Math.max(5, Math.min(240, Math.round(patch.dailyGoalMinutes)));
   if (patch.pace === "relaxed" || patch.pace === "steady" || patch.pace === "intense") next.pace = patch.pace;
@@ -91,45 +91,37 @@ export function updatePreferences(userId: string, patch: Record<string, unknown>
     const rate = Number(patch.readAloudRate);
     if (Number.isFinite(rate)) next.readAloudRate = clampSpeechRate(rate);
   }
-  getDb()
-    .prepare(
-      "UPDATE preferences SET daily_goal_minutes = ?, pace = ?, reminders = ?, explanation_style = ?, difficulty = ?, session_minutes = ?, theme = ?, read_aloud_voice = ?, read_aloud_rate = ? WHERE user_id = ?"
-    )
-    .run(
-      next.dailyGoalMinutes,
-      next.pace,
-      next.reminders ? 1 : 0,
-      next.explanationStyle,
-      next.difficulty,
-      next.sessionMinutes,
-      next.theme,
-      next.readAloudVoice,
-      next.readAloudRate,
-      userId
-    );
+  await dbUpdate(
+    "preferences",
+    [eq("user_id", userId)],
+    {
+      daily_goal_minutes: next.dailyGoalMinutes,
+      pace: next.pace,
+      reminders: next.reminders ? 1 : 0,
+      explanation_style: next.explanationStyle,
+      difficulty: next.difficulty,
+      session_minutes: next.sessionMinutes,
+      theme: next.theme,
+      read_aloud_voice: next.readAloudVoice,
+      read_aloud_rate: next.readAloudRate,
+    }
+  );
   return next;
-}
-
-function progressRows(userId: string): Map<string, Row> {
-  const rows = getDb().prepare("SELECT * FROM lesson_progress WHERE user_id = ?").all(userId) as Row[];
-  return new Map(rows.map((r) => [String(r.lesson_id), r]));
-}
-
-function completedSet(userId: string): Set<string> {
-  const rows = getDb().prepare("SELECT lesson_id FROM lesson_progress WHERE user_id = ? AND completed = 1").all(userId) as Row[];
-  return new Set(rows.map((r) => String(r.lesson_id)));
 }
 
 function unlockFor(prereqs: string[], done: Set<string>): string[] {
   return prereqs.filter((p) => !done.has(p)).map((p) => LESSON_MAP[p]?.title ?? p);
 }
 
-function buildLessonViews(userId: string): Record<string, LessonProgressView> {
-  const done = completedSet(userId);
-  const rows = progressRows(userId);
+async function loadLessonState(
+  userId: string
+): Promise<{ lessons: Record<string, LessonProgressView>; done: Set<string>; rowsByLesson: Map<string, Row> }> {
+  const rows = await dbAll<Row>("lesson_progress", [eq("user_id", userId)]);
+  const rowsByLesson = new Map(rows.map((r) => [String(r.lesson_id), r]));
+  const done = new Set(rows.filter((r) => Number(r.completed ?? 0) === 1).map((r) => String(r.lesson_id)));
   const out: Record<string, LessonProgressView> = {};
   for (const l of ALL_LESSONS) {
-    const row = rows.get(l.id);
+    const row = rowsByLesson.get(l.id);
     const steps = parseJson<LessonStepState>(String(row?.steps_json ?? "{}"), {});
     const missing = unlockFor(l.prerequisites, done);
     const unlocked = missing.length === 0;
@@ -151,21 +143,19 @@ function buildLessonViews(userId: string): Record<string, LessonProgressView> {
       lastCode: typeof steps === "object" ? undefined : undefined,
     };
   }
-  return out;
+  return { lessons: out, done, rowsByLesson };
 }
 
 function emptyResult(partial: Partial<EventResult>): EventResult {
   return { ok: true, xpAwarded: 0, xpReasons: [], newAchievements: [], ...partial };
 }
 
-export function recordLessonEvent(userId: string, lessonId: string, event: LessonEvent): EventResult {
+export async function recordLessonEvent(userId: string, lessonId: string, event: LessonEvent): Promise<EventResult> {
   const lesson = LESSON_MAP[lessonId];
   if (!lesson) return { ...emptyResult({}), ok: false, message: "Unknown lesson." };
-  const db = getDb();
-  const prereqMissing = lesson.prerequisites.filter((p) => {
-    const r = db.prepare("SELECT completed FROM lesson_progress WHERE user_id = ? AND lesson_id = ?").get(userId, p) as Row | undefined;
-    return Number(r?.completed ?? 0) !== 1;
-  });
+  const rows = await dbAll<Row>("lesson_progress", [eq("user_id", userId)]);
+  const byLesson = new Map(rows.map((r) => [String(r.lesson_id), r]));
+  const prereqMissing = lesson.prerequisites.filter((p) => Number(byLesson.get(p)?.completed ?? 0) !== 1);
   if (prereqMissing.length > 0) {
     return {
       ok: false,
@@ -176,7 +166,7 @@ export function recordLessonEvent(userId: string, lessonId: string, event: Lesso
     };
   }
   const now = nowMs();
-  const row = (db.prepare("SELECT * FROM lesson_progress WHERE user_id = ? AND lesson_id = ?").get(userId, lessonId) as Row | undefined) ?? {};
+  const row = byLesson.get(lessonId) ?? {};
   const steps = parseJson<LessonStepState>(String(row.steps_json ?? "{}"), {});
   steps.examples = steps.examples ?? {};
   const xpReasons: string[] = [];
@@ -185,8 +175,8 @@ export function recordLessonEvent(userId: string, lessonId: string, event: Lesso
   let passed: boolean | undefined;
   let duration = 0;
 
-  const award = (amount: number, reason: string, source: string) => {
-    const got = applyXp(userId, amount, reason, source);
+  const award = async (amount: number, reason: string, source: string) => {
+    const got = await applyXp(userId, amount, reason, source);
     if (got > 0) {
       xpAwarded += got;
       xpReasons.push(reason);
@@ -195,12 +185,12 @@ export function recordLessonEvent(userId: string, lessonId: string, event: Lesso
 
   if (event.type === "explain_viewed") {
     steps.explain = true;
-    award(XP.EXPLAIN, `Read: ${lesson.title}`, `lesson:${lessonId}:explain`);
+    await award(XP.EXPLAIN, `Read: ${lesson.title}`, `lesson:${lessonId}:explain`);
   } else if (event.type === "example_viewed") {
     const idx = Math.max(0, Math.min(lesson.examples.length - 1, Math.floor(event.index)));
     if (!steps.examples[String(idx)]) {
       steps.examples[String(idx)] = true;
-      award(XP.EXAMPLE, `Example: ${lesson.examples[idx]?.title ?? lesson.title}`, `lesson:${lessonId}:ex:${idx}`);
+      await award(XP.EXAMPLE, `Example: ${lesson.examples[idx]?.title ?? lesson.title}`, `lesson:${lessonId}:ex:${idx}`);
     }
   } else if (event.type === "explain_again") {
     steps.remediationViewed = true;
@@ -221,7 +211,7 @@ export function recordLessonEvent(userId: string, lessonId: string, event: Lesso
         steps[kind] = { solved: true, hintsUsed: hints, solutionViewed: sol, attempts };
         const amount = kind === "guided" ? guidedXp(hints, sol) : independentXp(hints, sol);
         const source = kind === "guided" ? `ex:${lessonId}:guided:first` : `ex:${lessonId}:independent:first`;
-        award(amount, kind === "guided" ? `Guided practice: ${lesson.title}` : `Independent practice: ${lesson.title}`, source);
+        await award(amount, kind === "guided" ? `Guided practice: ${lesson.title}` : `Independent practice: ${lesson.title}`, source);
         message = sol
           ? "Solved. You used the solution, so this counts for less XP — try a similar challenge without it next time."
           : hints > 0
@@ -229,11 +219,12 @@ export function recordLessonEvent(userId: string, lessonId: string, event: Lesso
             : "Solved independently — full XP. Excellent work.";
       } else {
         // Revisiting a solved exercise earns a small reinforcement bonus (max 2 times).
-        const prior = db.prepare("SELECT COUNT(*) AS c FROM xp_events WHERE user_id = ? AND source LIKE ?").get(userId, `ex:${lessonId}:${kind}:revisit:%`) as Row;
-        const count = Number(prior.c ?? 0);
+        const xpRows = await dbAll<Row>("xp_events", [eq("user_id", userId)], { columns: ["source"] });
+        const prefix = `ex:${lessonId}:${kind}:revisit:`;
+        const count = xpRows.filter((r) => String(r.source ?? "").startsWith(prefix)).length;
         steps[kind] = { ...prev, attempts };
         if (!sol && count < 2) {
-          award(XP.REVISIT, `Revisit: ${lesson.title}`, `ex:${lessonId}:${kind}:revisit:${count + 1}`);
+          await award(XP.REVISIT, `Revisit: ${lesson.title}`, `ex:${lessonId}:${kind}:revisit:${count + 1}`);
           message = "Review solved again — reinforcement XP awarded.";
         } else {
           message = "Correct again. Repetition builds durable memory.";
@@ -249,22 +240,20 @@ export function recordLessonEvent(userId: string, lessonId: string, event: Lesso
       message = "Not all checks passed yet. Read the feedback carefully, change one thing at a time, and try again.";
     }
     passed = Boolean(event.passed);
-    db.prepare(
-      "INSERT INTO exercise_attempts (user_id, exercise_id, lesson_id, kind, passed, code, hints_used, solution_viewed, duration, passed_tests, total_tests, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
-    ).run(
-      userId,
-      `${lessonId}:${kind}`,
-      lessonId,
+    await dbInsert("exercise_attempts", {
+      user_id: userId,
+      exercise_id: `${lessonId}:${kind}`,
+      lesson_id: lessonId,
       kind,
-      event.passed ? 1 : 0,
-      String(event.code ?? "").slice(0, 20000),
-      hints,
-      sol ? 1 : 0,
+      passed: event.passed ? 1 : 0,
+      code: String(event.code ?? "").slice(0, 20000),
+      hints_used: hints,
+      solution_viewed: sol ? 1 : 0,
       duration,
-      Math.max(0, Math.floor(Number(event.passedTests) || 0)),
-      Math.max(0, Math.floor(Number(event.totalTests) || 0)),
-      now
-    );
+      passed_tests: Math.max(0, Math.floor(Number(event.passedTests) || 0)),
+      total_tests: Math.max(0, Math.floor(Number(event.totalTests) || 0)),
+      created_at: now,
+    });
   } else if (event.type === "quiz_result") {
     const total = Math.max(1, Math.floor(Number(event.total) || 1));
     const score = Math.max(0, Math.min(total, Math.floor(Number(event.score) || 0)));
@@ -272,24 +261,24 @@ export function recordLessonEvent(userId: string, lessonId: string, event: Lesso
     steps.quizAttempts = (steps.quizAttempts ?? 0) + 1;
     const prevBest = steps.quizBest ?? 0;
     steps.quizBest = Math.max(prevBest, pct);
-    db.prepare("INSERT INTO quiz_attempts (user_id, lesson_id, score, total, answers_json, created_at) VALUES (?, ?, ?, ?, ?, ?)").run(
-      userId,
-      lessonId,
+    await dbInsert("quiz_attempts", {
+      user_id: userId,
+      lesson_id: lessonId,
       score,
       total,
-      JSON.stringify(event.answers ?? []).slice(0, 20000),
-      now
-    );
+      answers_json: JSON.stringify(event.answers ?? []).slice(0, 20000),
+      created_at: now,
+    });
     passed = pct >= MASTERY.QUIZ_PASS;
     if (passed) {
-      award(Math.round((20 * pct) / 100), `Knowledge check: ${lesson.title}`, `quiz:${lessonId}:pass`);
+      await award(Math.round((20 * pct) / 100), `Knowledge check: ${lesson.title}`, `quiz:${lessonId}:pass`);
       message = pct === 100 ? "Perfect score — concept mastered." : `Passed with ${pct}%. Review the explanations for any missed questions.`;
     } else {
       message = `Scored ${pct}%. You need ${MASTERY.QUIZ_PASS}% to pass. Read the feedback and revisit the explanation — this is normal and part of learning.`;
     }
   }
 
-  if (duration > 0) addActivity(userId, duration);
+  if (duration > 0) await addActivity(userId, duration);
 
   const mastery = computeMastery({ steps, exampleCount: lesson.examples.length, quizCount: lesson.quiz.length });
   const completedNow = Boolean(steps.guided?.solved && steps.independent?.solved && (steps.quizBest ?? 0) >= MASTERY.QUIZ_PASS);
@@ -297,10 +286,12 @@ export function recordLessonEvent(userId: string, lessonId: string, event: Lesso
   let lessonCompleted = false;
   if (completedNow && !wasCompleted) {
     lessonCompleted = true;
-    award(lesson.xp, `Lesson complete: ${lesson.title}`, `lesson:${lessonId}:complete`);
-    db.prepare(
-      "INSERT OR IGNORE INTO review_schedule (user_id, lesson_id, ease, interval_days, due_at, reps, lapses) VALUES (?, ?, 2.3, 1, ?, 0, 0)"
-    ).run(userId, lessonId, now + 86400000);
+    await award(lesson.xp, `Lesson complete: ${lesson.title}`, `lesson:${lessonId}:complete`);
+    await dbInsertIgnore(
+      "review_schedule",
+      { user_id: userId, lesson_id: lessonId, ease: 2.3, interval_days: 1, due_at: now + 86400000, reps: 0, lapses: 0 },
+      ["user_id", "lesson_id"]
+    );
     message = `Lesson complete! +${lesson.xp} XP bonus. A review is scheduled for tomorrow to lock it in.`;
   } else if (completedNow && !lessonCompleted) {
     const base = steps.guided?.solved && steps.independent?.solved && (steps.quizBest ?? 0) >= MASTERY.QUIZ_PASS;
@@ -310,35 +301,32 @@ export function recordLessonEvent(userId: string, lessonId: string, event: Lesso
   }
 
   const completedFlag = completedNow || wasCompleted;
-  db.prepare(
-    `INSERT INTO lesson_progress (user_id, lesson_id, steps_json, mastery, best_quiz, attempts, time_spent, completed, completed_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id, lesson_id) DO UPDATE SET
-       steps_json = excluded.steps_json, mastery = excluded.mastery, best_quiz = excluded.best_quiz,
-       attempts = excluded.attempts, time_spent = excluded.time_spent, completed = excluded.completed,
-       completed_at = COALESCE(lesson_progress.completed_at, excluded.completed_at), updated_at = excluded.updated_at`
-  ).run(
-    userId,
-    lessonId,
-    JSON.stringify(steps),
-    mastery,
-    steps.quizBest ?? 0,
-    (steps.guided?.attempts ?? 0) + (steps.independent?.attempts ?? 0),
-    Number(row.time_spent ?? 0) + duration,
-    completedFlag ? 1 : 0,
-    completedNow ? now : null,
-    now
+  const completedAt = row.completed_at != null ? Number(row.completed_at) : completedNow ? now : null;
+  await dbUpsert(
+    "lesson_progress",
+    {
+      user_id: userId,
+      lesson_id: lessonId,
+      steps_json: JSON.stringify(steps),
+      mastery,
+      best_quiz: steps.quizBest ?? 0,
+      attempts: (steps.guided?.attempts ?? 0) + (steps.independent?.attempts ?? 0),
+      time_spent: Number(row.time_spent ?? 0) + duration,
+      completed: completedFlag ? 1 : 0,
+      completed_at: completedAt,
+      updated_at: now,
+    },
+    ["user_id", "lesson_id"]
   );
 
-  const newAchievements = evaluateAchievements(userId);
+  const newAchievements = await evaluateAchievements(userId);
   return { ok: true, xpAwarded, xpReasons, newAchievements, message, lessonCompleted, mastery, passed };
 }
 
-export function submitReview(userId: string, lessonId: string, score: number, total: number): EventResult {
+export async function submitReview(userId: string, lessonId: string, score: number, total: number): Promise<EventResult> {
   const lesson = LESSON_MAP[lessonId];
-  const db = getDb();
   if (!lesson) return { ...emptyResult({}), ok: false, message: "Unknown lesson." };
-  const sched = db.prepare("SELECT * FROM review_schedule WHERE user_id = ? AND lesson_id = ?").get(userId, lessonId) as Row | undefined;
+  const sched = await dbGet<Row>("review_schedule", [eq("user_id", userId), eq("lesson_id", lessonId)]);
   if (!sched) return { ...emptyResult({}), ok: false, message: "This lesson is not in your review schedule yet." };
   const t = Math.max(1, Math.floor(Number(total) || 1));
   const s = Math.max(0, Math.min(t, Math.floor(Number(score) || 0)));
@@ -358,25 +346,27 @@ export function submitReview(userId: string, lessonId: string, score: number, to
     ease = Math.max(1.3, ease - 0.2);
     interval = 1;
   }
-  db.prepare("UPDATE review_schedule SET ease = ?, interval_days = ?, due_at = ?, reps = ?, lapses = ? WHERE user_id = ? AND lesson_id = ?").run(
-    Math.round(ease * 100) / 100,
-    interval,
-    now + interval * 86400000,
-    reps,
-    lapses,
-    userId,
-    lessonId
+  await dbUpdate(
+    "review_schedule",
+    [eq("user_id", userId), eq("lesson_id", lessonId)],
+    {
+      ease: Math.round(ease * 100) / 100,
+      interval_days: interval,
+      due_at: now + interval * 86400000,
+      reps,
+      lapses,
+    }
   );
   let xpAwarded = 0;
   const xpReasons: string[] = [];
   if (passed) {
-    const got = applyXp(userId, XP.REVIEW, `Review: ${lesson.title}`, `review:${lessonId}:rep${reps}`);
+    const got = await applyXp(userId, XP.REVIEW, `Review: ${lesson.title}`, `review:${lessonId}:rep${reps}`);
     if (got > 0) {
       xpAwarded = got;
       xpReasons.push(`Review: ${lesson.title}`);
     }
   }
-  const newAchievements = evaluateAchievements(userId);
+  const newAchievements = await evaluateAchievements(userId);
   return {
     ok: true,
     xpAwarded,
@@ -389,24 +379,81 @@ export function submitReview(userId: string, lessonId: string, score: number, to
   };
 }
 
-export function getState(userId: string): StateView {
-  const db = getDb();
-  const userRow = db.prepare("SELECT * FROM users WHERE id = ?").get(userId) as Row;
-  const prefs = getPreferences(userId);
-  const xp = getXpTotal(userId);
-  const career = computeCareer(userId);
+export async function getState(userId: string): Promise<StateView> {
+  const userPromise = dbGet<Row>("users", [eq("id", userId)]);
+  const prefsPromise = getPreferences(userId);
+  const xpPromise = getXpTotal(userId);
+  const careerPromise = computeCareer(userId);
+  const streakPromise = streakInfo(userId);
+  const lessonPromise = loadLessonState(userId);
+  const activityPromise = dbAll<Row>("activity_days", [eq("user_id", userId)], { order: [{ col: "day", asc: true }] });
+  const bossPromise = dbAll<Row>("boss_attempts", [eq("user_id", userId), eq("passed", 1)], { columns: ["boss_id"] });
+  const schedPromise = dbAll<Row>("review_schedule", [eq("user_id", userId)], { order: [{ col: "due_at", asc: true }] });
+  const projectPromise = dbAll<Row>("project_progress", [eq("user_id", userId)]);
+  const unlockedPromise = dbAll<Row>("achievements", [eq("user_id", userId)], { columns: ["achievement_id", "unlocked_at"] });
+  const xpLogPromise = dbAll<Row>("xp_events", [eq("user_id", userId)], {
+    columns: ["amount", "reason", "created_at"],
+    order: [{ col: "created_at", asc: false }, { col: "id", asc: false }],
+    limit: 15,
+  });
+  const sidePromise = dbAll<Row>("exercise_attempts", [eq("user_id", userId), eq("lesson_id", "side"), eq("passed", 1)], {
+    columns: ["exercise_id"],
+  });
+  const interviewPromise = dbAll<Row>("interviews", [eq("user_id", userId), eq("status", "completed")], {
+    columns: ["id", "role", "score", "completed_at"],
+    order: [{ col: "completed_at", asc: false }],
+  });
+  const reportPromise = dbAll<Row>("career_reports", [eq("user_id", userId)], {
+    columns: ["created_at"],
+    order: [{ col: "created_at", asc: false }],
+    limit: 1,
+  });
+  const questsPromise = prefsPromise.then((p) => listQuests(userId, p));
+
+  const [
+    userRow,
+    prefs,
+    xp,
+    career,
+    streak,
+    lessonState,
+    activityRows,
+    bossRows,
+    schedRows,
+    projectRows,
+    unlockedRows,
+    xpLogRows,
+    sideRows,
+    interviewRows,
+    reportRows,
+    quests,
+  ] = await Promise.all([
+    userPromise,
+    prefsPromise,
+    xpPromise,
+    careerPromise,
+    streakPromise,
+    lessonPromise,
+    activityPromise,
+    bossPromise,
+    schedPromise,
+    projectPromise,
+    unlockedPromise,
+    xpLogPromise,
+    sidePromise,
+    interviewPromise,
+    reportPromise,
+    questsPromise,
+  ]);
+  if (!userRow) throw new Error("User not found.");
+
   const qualified =
     career.evidenceCount.capstonesCompleted >= 3 && career.readiness >= 80 && career.interviewsCompleted >= 2;
   const rank = rankForXp(xp, qualified);
-  const streak = streakInfo(userId);
-  const lessons = buildLessonViews(userId);
-  const done = completedSet(userId);
+  const { lessons, done, rowsByLesson } = lessonState;
   const now = nowMs();
 
-  const activityRows = db
-    .prepare("SELECT day, seconds, xp FROM activity_days WHERE user_id = ? ORDER BY day")
-    .all(userId) as Row[];
-  const activity = activityRows.map((r) => ({ day: String(r.day), seconds: Number(r.seconds), xp: Number(r.xp) }));
+  const activity = activityRows.map((r) => ({ day: String(r.day), seconds: Number(r.seconds ?? 0), xp: Number(r.xp ?? 0) }));
   const today = dayKey();
   const minutesToday = Math.floor((activity.find((a) => a.day === today)?.seconds ?? 0) / 60);
   const totalMinutes = Math.floor(activity.reduce((sum, a) => sum + a.seconds, 0) / 60);
@@ -415,8 +462,7 @@ export function getState(userId: string): StateView {
   const lessonsCompleted = lessonList.filter((l) => l.completed).length;
   const overallProgress = Math.round(lessonList.reduce((sum, l) => sum + (l.completed ? 100 : l.mastery), 0) / Math.max(1, lessonList.length));
 
-  const bossRows = db.prepare("SELECT boss_id, MAX(passed) AS passed FROM boss_attempts WHERE user_id = ? GROUP BY boss_id").all(userId) as Row[];
-  const bossPassedSet = new Set(bossRows.filter((r) => Number(r.passed) === 1).map((r) => String(r.boss_id)));
+  const bossPassedSet = new Set(bossRows.map((r) => String(r.boss_id)));
 
   const levels = LEVELS.map((meta) => {
     const ls = lessonsOfLevel(meta.id).map((l) => lessons[l.id]);
@@ -444,13 +490,8 @@ export function getState(userId: string): StateView {
       }
     : null;
 
-  const schedRows = db
-    .prepare(
-      "SELECT r.*, p.lesson_id AS lid FROM review_schedule r JOIN lesson_progress p ON p.user_id = r.user_id AND p.lesson_id = r.lesson_id WHERE r.user_id = ? ORDER BY r.due_at"
-    )
-    .all(userId) as Row[];
   const reviewSchedule: ReviewView[] = schedRows
-    .filter((r) => LESSON_MAP[String(r.lesson_id)])
+    .filter((r) => rowsByLesson.has(String(r.lesson_id)) && LESSON_MAP[String(r.lesson_id)])
     .map((r) => ({
       lessonId: String(r.lesson_id),
       title: LESSON_MAP[String(r.lesson_id)].title,
@@ -460,7 +501,6 @@ export function getState(userId: string): StateView {
     }));
   const dueReviews = reviewSchedule.filter((r) => r.dueAt <= now);
 
-  const projectRows = db.prepare("SELECT * FROM project_progress WHERE user_id = ?").all(userId) as Row[];
   const projectMap = new Map(projectRows.map((r) => [String(r.project_id), r]));
   const projects: Record<string, ProjectProgressView> = {};
   for (const p of PROJECTS) {
@@ -485,9 +525,6 @@ export function getState(userId: string): StateView {
   }
   const completedProjects = Object.values(projects).filter((p) => p.status === "completed");
 
-  const quests = listQuests(userId, prefs);
-
-  const unlockedRows = db.prepare("SELECT achievement_id, unlocked_at FROM achievements WHERE user_id = ?").all(userId) as Row[];
   const unlockedMap = new Map(unlockedRows.map((r) => [String(r.achievement_id), Number(r.unlocked_at)]));
   const achievements = ACHIEVEMENTS.map((a) => ({
     ...a,
@@ -499,9 +536,6 @@ export function getState(userId: string): StateView {
     .sort((a, b) => b.unlockedAt - a.unlockedAt)
     .slice(0, 5);
 
-  const xpLogRows = db
-    .prepare("SELECT amount, reason, created_at FROM xp_events WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT 15")
-    .all(userId) as Row[];
   const xpLog = xpLogRows.map((r) => ({ amount: Number(r.amount), reason: String(r.reason), createdAt: Number(r.created_at) }));
 
   const masteryByConcept = ALL_LESSONS.filter((l) => lessons[l.id].mastery > 0 || lessons[l.id].attempts > 0).map((l) => ({
@@ -511,23 +545,16 @@ export function getState(userId: string): StateView {
     lessonTitle: l.title,
   }));
 
-  const solvedSide = new Set(
-    (db.prepare("SELECT DISTINCT exercise_id FROM exercise_attempts WHERE user_id = ? AND lesson_id = 'side' AND passed = 1").all(userId) as Row[]).map((r) =>
-      String(r.exercise_id)
-    )
-  );
+  const solvedSide = new Set(sideRows.map((r) => String(r.exercise_id)));
   const sideQuests = SIDE_QUESTS.map((s) => ({ id: s.id, solved: solvedSide.has(s.id) }));
 
-  const interviewRows = db
-    .prepare("SELECT id, role, score, completed_at FROM interviews WHERE user_id = ? AND status = 'completed' ORDER BY completed_at DESC")
-    .all(userId) as Row[];
   const interviews = interviewRows.map((r) => ({
     id: String(r.id),
     role: String(r.role),
     score: Number(r.score),
     completedAt: r.completed_at != null ? Number(r.completed_at) : null,
   }));
-  const reportRow = db.prepare("SELECT created_at FROM career_reports WHERE user_id = ? ORDER BY created_at DESC LIMIT 1").get(userId) as Row | undefined;
+  const reportRow = reportRows[0];
 
   return {
     user: { id: String(userRow.id), name: String(userRow.name), email: String(userRow.email), createdAt: Number(userRow.created_at) },
@@ -574,8 +601,8 @@ export function achievementTitle(id: string): string {
   return ACHIEVEMENT_MAP[id]?.title ?? id;
 }
 
-export function allBossesPassed(userId: string): Set<string> {
-  const rows = getDb().prepare("SELECT boss_id FROM boss_attempts WHERE user_id = ? AND passed = 1").all(userId) as Row[];
+export async function allBossesPassed(userId: string): Promise<Set<string>> {
+  const rows = await dbAll<Row>("boss_attempts", [eq("user_id", userId), eq("passed", 1)], { columns: ["boss_id"] });
   return new Set(rows.map((r) => String(r.boss_id)));
 }
 

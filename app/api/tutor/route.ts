@@ -10,14 +10,14 @@ export async function GET(req: Request) {
   if (isResponse(user)) return user;
   const url = new URL(req.url);
   const lessonId = url.searchParams.get("lessonId");
-  const cfg = aiConfig(user.id);
+  const cfg = await aiConfig(user.id);
   return Response.json({
     configured: cfg.configured,
     // Read fresh from the saved key row so the tutor UI never relies on an old value.
     provider: cfg.configured ? cfg.provider : null,
     model: cfg.configured ? cfg.model : null,
     modeLabel: aiModeLabel(cfg),
-    history: getTutorHistory(user.id, lessonId, 24),
+    history: await getTutorHistory(user.id, lessonId, 24),
   });
 }
 
@@ -34,7 +34,7 @@ export async function POST(req: Request) {
   if (!message) return Response.json({ error: "Type a question for the tutor." }, { status: 400 });
   if (message.length > 2000) return Response.json({ error: "Message is too long (2000 characters max)." }, { status: 400 });
 
-  const state = getState(user.id);
+  const state = await getState(user.id);
   const lessonProgress = body.lessonId ? state.lessons[String(body.lessonId)] : undefined;
   const learner = `Rank: ${state.rank.name}; XP: ${state.xp}; lessons completed: ${state.lessonsCompleted}/${state.totalLessons}; average mastery: ${state.overallProgress}%; current lesson mastery: ${lessonProgress?.mastery ?? 0}%; explanation style preference: ${state.prefs.explanationStyle}; career readiness: ${state.career.readiness}/100.`;
 
@@ -48,13 +48,13 @@ export async function POST(req: Request) {
     lastOutput: body.lastOutput ? String(body.lastOutput).slice(0, 2000) : null,
     style: ["simple", "analogy", "step", "technical", "examples"].includes(String(body.style)) ? (body.style as TutorRequest["style"]) : null,
     hintsUsed: Number(body.hintsUsed) || 0,
-    history: getTutorHistory(user.id, body.lessonId ? String(body.lessonId) : null, 8).map((h) => ({ role: h.role, content: h.content })),
+    history: (await getTutorHistory(user.id, body.lessonId ? String(body.lessonId) : null, 8)).map((h) => ({ role: h.role, content: h.content })),
     learner,
   };
 
   try {
     const response = await tutorReply(tutorReq, user.id);
-    saveTutorMessages(user.id, tutorReq.lessonId ?? null, message, response.reply, tutorReq.style ?? null);
+    await saveTutorMessages(user.id, tutorReq.lessonId ?? null, message, response.reply, tutorReq.style ?? null);
     return Response.json({ ok: true, ...response });
   } catch (err) {
     console.error("tutor error", err);

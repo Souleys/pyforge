@@ -28,7 +28,7 @@ export async function POST(req: Request) {
     return tooManyRequests(byAccount, `Too many sign-in attempts for this email. Try again in ${waitText(byAccount.retryAfterSec)}.`);
   }
 
-  const user = findUserByEmail(email);
+  const user = await findUserByEmail(email);
   if (!user || !verifyPassword(password, user.password_hash)) {
     return Response.json({ error: "Email or password is incorrect." }, { status: 401 });
   }
@@ -37,7 +37,7 @@ export async function POST(req: Request) {
   resetRateLimit("login-account", email);
   resetRateLimit("login-ip", ip);
 
-  const token = createSession(user.id);
+  const token = await createSession(user.id);
   await setSessionCookie(token);
   return Response.json({ ok: true, user: { id: user.id, name: user.name, email: user.email } });
 }

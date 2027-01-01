@@ -23,10 +23,10 @@ export async function POST(req: Request) {
   if (name.length < 2) return Response.json({ error: "Please enter your name (at least 2 characters)." }, { status: 400 });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return Response.json({ error: "Please enter a valid email address." }, { status: 400 });
   if (password.length < 8) return Response.json({ error: "Password must be at least 8 characters." }, { status: 400 });
-  if (findUserByEmail(email)) return Response.json({ error: "An account with this email already exists. Sign in instead." }, { status: 409 });
+  if (await findUserByEmail(email)) return Response.json({ error: "An account with this email already exists. Sign in instead." }, { status: 409 });
   try {
-    const user = createUser(email, name, password);
-    const token = createSession(user.id);
+    const user = await createUser(email, name, password);
+    const token = await createSession(user.id);
     await setSessionCookie(token);
     return Response.json({ ok: true, user: { id: user.id, name: user.name, email: user.email } });
   } catch {

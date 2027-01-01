@@ -13,9 +13,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     return Response.json({ error: "Invalid request body." }, { status: 400 });
   }
   try {
-    const result = recordSideResult(user.id, id, body);
+    const result = await recordSideResult(user.id, id, body);
     if (!result.ok) return Response.json({ error: result.error ?? "Could not save the result." }, { status: 400 });
-    return Response.json({ result, state: getState(user.id) });
+    return Response.json({ result, state: await getState(user.id) });
   } catch (err) {
     console.error("side quest error", err);
     return Response.json({ error: "Could not save your side quest result. Try again." }, { status: 500 });

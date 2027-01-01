@@ -25,8 +25,8 @@ export type AiConfig = {
   source: "user" | "env" | null;
 };
 
-export function aiConfig(userId?: string | null): AiConfig {
-  const userRec = getUserApiKeyRecord(userId);
+export async function aiConfig(userId?: string | null): Promise<AiConfig> {
+  const userRec = await getUserApiKeyRecord(userId);
   const envRec = envApiKeyRecord();
   const rec = userRec ?? envRec;
   const provider: AiProvider = rec?.provider ?? "openai";
@@ -227,7 +227,7 @@ export async function chatComplete(
   messages: ChatMessage[],
   options: { maxTokens?: number; temperature?: number; timeoutMs?: number; userId?: string | null } = {}
 ): Promise<string> {
-  const cfg = aiConfig(options.userId ?? null);
+  const cfg = await aiConfig(options.userId ?? null);
   if (!cfg.configured) throw new Error("AI_NOT_CONFIGURED");
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 30000);
@@ -256,7 +256,7 @@ export type KeyTestResult = {
  * Never returns or logs the key.
  */
 export async function testProviderKey(userId?: string | null, timeoutMs = 7000): Promise<KeyTestResult> {
-  const cfg = aiConfig(userId ?? null);
+  const cfg = await aiConfig(userId ?? null);
   const base = { provider: cfg.provider, providerLabel: providerLabel(cfg.provider), model: cfg.model };
   if (!cfg.configured) {
     return { ok: false, ...base, status: null, reason: "no key", detail: "No API key is saved." };

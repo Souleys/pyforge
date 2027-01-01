@@ -11,8 +11,8 @@ export async function POST(req: Request) {
     return Response.json({ error: "Invalid request body." }, { status: 400 });
   }
   try {
-    const prefs = updatePreferences(user.id, body);
-    return Response.json({ ok: true, prefs, state: getState(user.id) });
+    const prefs = await updatePreferences(user.id, body);
+    return Response.json({ ok: true, prefs, state: await getState(user.id) });
   } catch (err) {
     console.error("preferences error", err);
     return Response.json({ error: "Could not save your preferences." }, { status: 500 });
@@ -22,5 +22,5 @@ export async function POST(req: Request) {
 export async function GET() {
   const user = await requireApiUser();
   if (isResponse(user)) return user;
-  return Response.json({ prefs: getPreferences(user.id) });
+  return Response.json({ prefs: await getPreferences(user.id) });
 }

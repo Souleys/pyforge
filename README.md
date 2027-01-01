@@ -90,9 +90,11 @@ Set these in `.env.local` (see `.env.example`):
 
 Users can also save their own AI provider key in Profile (OpenAI compatible or Google AI Studio / Gemini). The key card has a **Test key** button and the read-aloud voice picker can use the Gemini natural voices; with no working Google key, read-aloud falls back to the free browser voice.
 
-No database server, auth provider or payment service is needed: persistence uses Node's built-in
-`node:sqlite` (`DatabaseSync`) at `data/pyforge.db` (or `DATA_DIR`), and authentication is custom
-scrypt password hashing with random session tokens in an httpOnly cookie.
+No database server, auth provider or payment service is needed. For hosted deployments, set
+`SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to store data in Supabase Postgres (apply
+`supabase/schema.sql` once). Locally, when `SUPABASE_URL` is empty, data stays in Node's built-in
+`node:sqlite` database at `data/pyforge.db` (or `DATA_DIR`). Authentication is custom scrypt
+password hashing with random session tokens in an httpOnly cookie.
 
 ## Architecture
 

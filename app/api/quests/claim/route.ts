@@ -14,9 +14,9 @@ export async function POST(req: Request) {
   const questId = String(body.questId ?? "");
   if (!questId) return Response.json({ error: "Missing quest id." }, { status: 400 });
   try {
-    const result = claimQuest(user.id, questId);
+    const result = await claimQuest(user.id, questId);
     if (!result.ok) return Response.json({ error: result.error ?? "Could not claim the quest." }, { status: 400 });
-    return Response.json({ result, state: getState(user.id) });
+    return Response.json({ result, state: await getState(user.id) });
   } catch (err) {
     console.error("quest claim error", err);
     return Response.json({ error: "Could not claim the quest. Try again." }, { status: 500 });

@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const user = await requireApiUser();
   if (isResponse(user)) return user;
-  return Response.json({ status: apiKeyStatus(user.id) });
+  return Response.json({ status: await apiKeyStatus(user.id) });
 }
 
 export async function POST(req: Request) {
@@ -30,8 +30,8 @@ export async function POST(req: Request) {
   // An explicit provider choice wins; otherwise detect it from the key (AIza / AQ. = Google).
   const chosen = isAiProvider(body.provider) ? body.provider : undefined;
   try {
-    setUserApiKey(user.id, parsed.key, chosen);
-    return Response.json({ ok: true, status: apiKeyStatus(user.id), message: "API key saved." });
+    await setUserApiKey(user.id, parsed.key, chosen);
+    return Response.json({ ok: true, status: await apiKeyStatus(user.id), message: "API key saved." });
   } catch (err) {
     console.error("api key save error");
     return Response.json({ error: "Could not save the API key. Try again." }, { status: 500 });
@@ -52,9 +52,9 @@ export async function PATCH(req: Request) {
     return Response.json({ error: "Choose OpenAI compatible or Google AI Studio (Gemini)." }, { status: 400 });
   }
   try {
-    const updated = updateUserApiKeyProvider(user.id, body.provider);
+    const updated = await updateUserApiKeyProvider(user.id, body.provider);
     if (!updated) return Response.json({ error: "Save an API key first." }, { status: 400 });
-    return Response.json({ ok: true, status: apiKeyStatus(user.id), message: "Provider updated." });
+    return Response.json({ ok: true, status: await apiKeyStatus(user.id), message: "Provider updated." });
   } catch (err) {
     console.error("api key provider update error");
     return Response.json({ error: "Could not update the provider. Try again." }, { status: 500 });
@@ -65,8 +65,8 @@ export async function DELETE() {
   const user = await requireApiUser();
   if (isResponse(user)) return user;
   try {
-    deleteUserApiKey(user.id);
-    return Response.json({ ok: true, status: apiKeyStatus(user.id), message: "API key removed." });
+    await deleteUserApiKey(user.id);
+    return Response.json({ ok: true, status: await apiKeyStatus(user.id), message: "API key removed." });
   } catch (err) {
     console.error("api key delete error");
     return Response.json({ error: "Could not remove the API key. Try again." }, { status: 500 });

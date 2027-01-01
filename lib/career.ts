@@ -1,14 +1,21 @@
-import { getDb } from "./db";
+import { dbAll, dbCount, eq } from "./db";
 import type { CareerComponent, CareerView } from "./types";
 import { ALL_LESSONS, BOSSES, PROJECTS, PROJECT_MAP, coreLessons, lessonsOfLevel } from "./curriculum";
 
 type Row = Record<string, unknown>;
 
-export function computeCareer(userId: string): CareerView {
-  const db = getDb();
-  const progress = db
-    .prepare("SELECT lesson_id, mastery, best_quiz, completed FROM lesson_progress WHERE user_id = ?")
-    .all(userId) as Row[];
+export async function computeCareer(userId: string): Promise<CareerView> {
+  const [progress, attemptRows, quizRows, projectRows, bossRows, interviewRows, reportCount] = await Promise.all([
+    dbAll<Row>("lesson_progress", [eq("user_id", userId)], { columns: ["lesson_id", "mastery", "best_quiz", "completed"] }),
+    dbAll<Row>("exercise_attempts", [eq("user_id", userId), eq("kind", "independent"), eq("passed", 1)], {
+      columns: ["lesson_id", "hints_used", "solution_viewed"],
+    }),
+    dbAll<Row>("quiz_attempts", [eq("user_id", userId)], { columns: ["lesson_id", "score", "total"] }),
+    dbAll<Row>("project_progress", [eq("user_id", userId)]),
+    dbAll<Row>("boss_attempts", [eq("user_id", userId), eq("passed", 1)], { columns: ["boss_id"] }),
+    dbAll<Row>("interviews", [eq("user_id", userId), eq("status", "completed")], { columns: ["score"] }),
+    dbCount("career_reports", [eq("user_id", userId)]),
+  ]);
   const progMap = new Map(progress.map((r) => [r.lesson_id as string, r]));
   const core = coreLessons();
   const completedCore = core.filter((l) => progMap.get(l.id)?.completed);
@@ -17,20 +24,15 @@ export function computeCareer(userId: string): CareerView {
     ? completedCore.reduce((s, l) => s + Number(progMap.get(l.id)?.mastery ?? 0), 0) / completedCore.length
     : 0;
 
-  const cleanRows = db
-    .prepare(
-      "SELECT DISTINCT lesson_id FROM exercise_attempts WHERE user_id = ? AND kind = 'independent' AND passed = 1 AND solution_viewed = 0 AND hints_used <= 1"
-    )
-    .all(userId) as Row[];
-  const solvedRows = db
-    .prepare(
-      "SELECT DISTINCT lesson_id FROM exercise_attempts WHERE user_id = ? AND kind = 'independent' AND passed = 1"
-    )
-    .all(userId) as Row[];
-  const cleanDistinct = cleanRows.filter((r) => r.lesson_id !== "side").length;
-  const solvedDistinct = Math.max(cleanDistinct, solvedRows.filter((r) => r.lesson_id !== "side").length);
+  const cleanIds = new Set(
+    attemptRows
+      .filter((r) => r.lesson_id !== "side" && Number(r.solution_viewed) === 0 && Number(r.hints_used) <= 1)
+      .map((r) => String(r.lesson_id))
+  );
+  const solvedIds = new Set(attemptRows.filter((r) => r.lesson_id !== "side").map((r) => String(r.lesson_id)));
+  const cleanDistinct = cleanIds.size;
+  const solvedDistinct = Math.max(cleanDistinct, solvedIds.size);
 
-  const quizRows = db.prepare("SELECT lesson_id, score, total FROM quiz_attempts WHERE user_id = ?").all(userId) as Row[];
   const quizBest = new Map<string, number>();
   for (const row of quizRows) {
     const pct = Math.round((Number(row.score) / Math.max(1, Number(row.total))) * 100);
@@ -38,8 +40,6 @@ export function computeCareer(userId: string): CareerView {
   }
   const quizzesPassed = [...quizBest.values()].filter((v) => v >= 70).length;
   const quizAttempted = quizBest.size;
-
-  const projectRows = db.prepare("SELECT * FROM project_progress WHERE user_id = ?").all(userId) as Row[];
   const completedProjects = projectRows.filter((p) => p.status === "completed");
   const levelProjects = completedProjects.filter((p) => PROJECT_MAP[p.project_id as string]?.kind === "level");
   const capstones = completedProjects.filter((p) => PROJECT_MAP[p.project_id as string]?.kind === "capstone");
@@ -56,20 +56,14 @@ export function computeCareer(userId: string): CareerView {
   };
   const capEvalAvg = capstones.length ? capstones.reduce((s, p) => s + evalRatio(p), 0) / capstones.length : 1;
 
-  const bossRows = db.prepare("SELECT DISTINCT boss_id FROM boss_attempts WHERE user_id = ? AND passed = 1").all(userId) as Row[];
-  const bossesPassed = bossRows.length;
+  const bossesPassed = new Set(bossRows.map((r) => String(r.boss_id))).size;
 
-  const interviewRows = db
-    .prepare("SELECT score FROM interviews WHERE user_id = ? AND status = 'completed' ORDER BY score DESC")
-    .all(userId) as Row[];
-  const interviewScores = interviewRows.map((r) => Number(r.score ?? 0));
+  const interviewScores = interviewRows.map((r) => Number(r.score ?? 0)).sort((a, b) => b - a);
   const bestInterview = interviewScores[0] ?? 0;
   const topTwo = interviewScores.slice(0, 2);
   const topTwoAvg = topTwo.length ? topTwo.reduce((s, n) => s + n, 0) / topTwo.length : 0;
 
-  const hasReport = Number(
-    (db.prepare("SELECT COUNT(*) AS c FROM career_reports WHERE user_id = ?").get(userId) as Row).c ?? 0
-  );
+  const hasReport = reportCount > 0;
 
   // --- Components (total 100) ---
   const coverageScore = 25 * coreCoverage * (0.5 + 0.5 * (avgMastery / 100));

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   const user = await requireApiUser();
   if (isResponse(user)) return user;
-  return Response.json({ interviews: listInterviews(user.id), roles: INTERVIEW_ROLES, aiConfigured: aiConfig(user.id).configured });
+  return Response.json({ interviews: await listInterviews(user.id), roles: INTERVIEW_ROLES, aiConfigured: (await aiConfig(user.id)).configured });
 }
 
 export async function POST(req: Request) {
@@ -21,8 +21,8 @@ export async function POST(req: Request) {
     return Response.json({ error: "Invalid request body." }, { status: 400 });
   }
   try {
-    const interview = startInterview(user.id, String(body.role ?? ""));
-    return Response.json({ ok: true, interview, aiConfigured: aiConfig(user.id).configured });
+    const interview = await startInterview(user.id, String(body.role ?? ""));
+    return Response.json({ ok: true, interview, aiConfigured: (await aiConfig(user.id)).configured });
   } catch (err) {
     console.error("interview start error", err);
     return Response.json({ error: "Could not start the interview. Try again." }, { status: 500 });

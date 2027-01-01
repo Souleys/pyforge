@@ -13,9 +13,9 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     return Response.json({ error: "Invalid request body." }, { status: 400 });
   }
   try {
-    const result = projectAction(user.id, id, body);
+    const result = await projectAction(user.id, id, body);
     if (!result.ok) return Response.json({ error: result.error ?? "Action failed." }, { status: 400 });
-    return Response.json({ result, state: getState(user.id) });
+    return Response.json({ result, state: await getState(user.id) });
   } catch (err) {
     console.error("project action error", err);
     return Response.json({ error: "Could not save the project. Try again." }, { status: 500 });

@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   if (text.length > MAX_TEXT_LENGTH) {
     return Response.json({ error: "This text is too long for one speech request." }, { status: 413 });
   }
-  const cfg = aiConfig(user.id);
+  const cfg = await aiConfig(user.id);
   if (!cfg.configured || cfg.provider !== "google") {
     return Response.json({ error: "No Google AI Studio (Gemini) key is saved." }, { status: 400 });
   }
