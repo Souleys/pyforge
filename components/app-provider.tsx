@@ -6,7 +6,7 @@ import { AppContext, type ApiResult, type AppContextValue, type TutorContext } f
 import TutorDock from "./tutor-dock";
 import { stopSpeaking } from "./read-aloud";
 import { ACHIEVEMENT_MAP } from "@/lib/gamification";
-import { isThemeId, type ThemeId } from "@/lib/themes";
+import { isThemeId, themeMeta, type ThemeId } from "@/lib/themes";
 import type { StateView } from "@/lib/types";
 
 type ToastItem = { id: number; message: string; kind: "info" | "success" | "error" | "xp" };
@@ -15,6 +15,9 @@ type ToastItem = { id: number; message: string; kind: "info" | "success" | "erro
 function applyTheme(theme: unknown): void {
   if (!isThemeId(theme)) return;
   document.documentElement.dataset.theme = theme;
+  // Match the Android status bar and browser toolbar to the page background.
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", themeMeta(theme).preview.bg);
   try {
     localStorage.setItem("pyforge-theme", theme);
   } catch {
@@ -160,7 +163,11 @@ export default function AppProvider({ children }: { children: React.ReactNode })
     <AppContext.Provider value={value}>
       {children}
       <TutorDock />
-      <div className="pointer-events-none fixed bottom-4 left-4 z-[70] flex max-w-sm flex-col gap-2" aria-live="polite">
+      <div
+        className="pointer-events-none fixed left-3 right-3 z-[70] flex flex-col gap-2 sm:right-auto sm:max-w-sm lg:bottom-4 lg:left-4"
+        style={{ bottom: "calc(5.75rem + env(safe-area-inset-bottom))" }}
+        aria-live="polite"
+      >
         {toasts.map((t) => (
           <div
             key={t.id}

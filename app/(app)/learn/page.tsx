@@ -22,7 +22,7 @@ export default function LearnPage() {
             {state.lessonsCompleted}/{state.totalLessons} lessons complete · {state.projectsCompleted}/{state.totalProjects} projects · {state.bossesPassed}/{state.totalBosses} bosses defeated
           </p>
         </div>
-        <div className="min-w-[200px]">
+        <div className="w-full sm:w-auto sm:min-w-[200px]">
           <div className="mb-1 flex justify-between text-xs text-muted"><span>Overall mastery</span><span>{state.overallProgress}%</span></div>
           <ProgressBar value={state.overallProgress} />
         </div>

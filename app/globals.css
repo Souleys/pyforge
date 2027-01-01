@@ -216,9 +216,49 @@ body {
   color: var(--fg);
 }
 
+html {
+  -webkit-tap-highlight-color: transparent;
+}
+
 body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
+  /* Clip stray wide content instead of scrolling the whole page sideways on phones. */
+  overflow-x: clip;
+}
+
+button,
+a,
+label,
+summary {
+  touch-action: manipulation;
+}
+
+/* 16px inputs stop mobile browsers from zooming in when a field gets focus. */
+@media (max-width: 640px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* Touch screens get larger tap targets. */
+@media (pointer: coarse) {
+  .btn,
+  .btn-primary,
+  .btn-ghost,
+  .btn-soft,
+  .btn-danger,
+  .btn-gold {
+    min-height: 2.75rem;
+  }
+  .input {
+    min-height: 2.75rem;
+  }
+  button.chip {
+    min-height: 2.5rem;
+  }
 }
 
 ::selection {

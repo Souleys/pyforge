@@ -163,15 +163,19 @@ export default function TutorDock() {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="fixed bottom-5 right-5 z-[60] flex items-center gap-2 rounded-full border border-accent/50 bg-accent px-4 py-3 text-sm font-semibold text-[var(--btn-fg)] shadow-xl transition hover:brightness-110"
+          className="fixed right-4 z-[60] flex items-center gap-2 rounded-full border border-accent/50 bg-accent px-4 py-3 text-sm font-semibold text-[var(--btn-fg)] shadow-xl transition hover:brightness-110 lg:bottom-5 lg:right-5"
+          style={{ bottom: "calc(5.5rem + env(safe-area-inset-bottom))" }}
           aria-label="Open the AI tutor"
         >
           <Bot size={18} /> Tutor
         </button>
       )}
       {open && (
-        <div className="fixed inset-x-3 bottom-3 z-[60] flex h-[min(640px,calc(100vh-5rem))] flex-col overflow-hidden rounded-2xl border border-line bg-surface shadow-2xl sm:inset-x-auto sm:right-5 sm:w-[420px]">
-          <div className="flex items-center justify-between gap-2 border-b border-line bg-surface2 px-4 py-3">
+        <div className="fixed inset-0 z-[60] flex h-dvh w-full flex-col overflow-hidden bg-surface shadow-2xl sm:inset-auto sm:bottom-5 sm:right-5 sm:h-[min(640px,calc(100vh-5rem))] sm:w-[420px] sm:rounded-2xl sm:border sm:border-line">
+          <div
+            className="flex items-center justify-between gap-2 border-b border-line bg-surface2 px-4 pb-3"
+            style={{ paddingTop: "calc(0.75rem + env(safe-area-inset-top))" }}
+          >
             <div className="flex items-center gap-2">
               <Bot size={18} className="text-accent" />
               <div>
@@ -225,7 +229,7 @@ export default function TutorDock() {
             ))}
             {sending && <Spinner label="Thinking…" />}
           </div>
-          <div className="border-t border-line px-3 pb-3 pt-2">
+          <div className="border-t border-line px-3 pt-2" style={{ paddingBottom: "calc(0.75rem + env(safe-area-inset-bottom))" }}>
             <div className="mb-2 flex flex-wrap gap-1.5">
               {STYLES.map((s) => (
                 <button
@@ -263,7 +267,7 @@ export default function TutorDock() {
               <input
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
-                className="input flex-1 text-[13px]"
+                className="input min-w-0 flex-1 text-[13px]"
                 placeholder="Ask the tutor…"
                 aria-label="Message the tutor"
                 maxLength={2000}
