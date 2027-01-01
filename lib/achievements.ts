@@ -4,21 +4,24 @@ import { ALL_LESSONS, PROJECT_MAP } from "./curriculum";
 
 type Row = Record<string, unknown>;
 
-export async function activityDays(userId: string): Promise<string[]> {
-  const rows = await dbAll<Row>("activity_days", [eq("user_id", userId)]);
+export function activityDaysFromRows(rows: Row[]): string[] {
   return rows
     .filter((r) => Number(r.seconds ?? 0) > 0 || Number(r.xp ?? 0) > 0)
     .map((r) => String(r.day))
     .sort();
 }
 
-export async function streakInfo(userId: string): Promise<{ streak: number; longest: number; activeToday: boolean }> {
-  const days = await activityDays(userId);
+export function streakInfoFromDays(days: string[]): { streak: number; longest: number; activeToday: boolean } {
   const today = dayKey();
   const yesterday = dayKey(Date.now(), -1);
   const streak = streakFromDays(days, today, yesterday);
   const longest = Math.max(streak, longestStreakFromDays(days));
   return { streak, longest, activeToday: days.includes(today) };
+}
+
+async function streakInfo(userId: string): Promise<{ streak: number; longest: number; activeToday: boolean }> {
+  const rows = await dbAll<Row>("activity_days", [eq("user_id", userId)]);
+  return streakInfoFromDays(activityDaysFromRows(rows));
 }
 
 /** Unlock any achievements whose conditions are now demonstrated. Returns newly unlocked ids. */

@@ -11,11 +11,11 @@ import {
   lessonsOfLevel,
 } from "./curriculum";
 import { ACHIEVEMENTS, ACHIEVEMENT_MAP, XP, MASTERY, computeMastery, guidedXp, independentXp, rankForXp } from "./gamification";
-import { applyXp, addActivity, getXpTotal } from "./xp";
+import { applyXp, addActivity } from "./xp";
 import { DEFAULT_THEME, isThemeId } from "./themes";
 import { clampSpeechRate } from "./speech";
 import { GEMINI_VOICE_PREFIX, parseGeminiVoice } from "./providers";
-import { evaluateAchievements, streakInfo } from "./achievements";
+import { activityDaysFromRows, evaluateAchievements, streakInfoFromDays } from "./achievements";
 import { listQuests } from "./quests";
 import { computeCareer } from "./career";
 import type {
@@ -380,25 +380,25 @@ export async function submitReview(userId: string, lessonId: string, score: numb
 }
 
 export async function getState(userId: string): Promise<StateView> {
+  // Read each table once, then share the rows between state, career, streak and quests.
   const userPromise = dbGet<Row>("users", [eq("id", userId)]);
   const prefsPromise = getPreferences(userId);
-  const xpPromise = getXpTotal(userId);
-  const careerPromise = computeCareer(userId);
-  const streakPromise = streakInfo(userId);
   const lessonPromise = loadLessonState(userId);
   const activityPromise = dbAll<Row>("activity_days", [eq("user_id", userId)], { order: [{ col: "day", asc: true }] });
+  const xpEventsPromise = dbAll<Row>("xp_events", [eq("user_id", userId)], {
+    columns: ["amount", "reason", "source", "day", "created_at"],
+    order: [{ col: "created_at", asc: false }, { col: "id", asc: false }],
+  });
+  const attemptPromise = dbAll<Row>("exercise_attempts", [eq("user_id", userId), eq("passed", 1)], {
+    columns: ["lesson_id", "exercise_id", "kind", "hints_used", "solution_viewed", "created_at"],
+  });
+  const quizPromise = dbAll<Row>("quiz_attempts", [eq("user_id", userId)], {
+    columns: ["lesson_id", "score", "total", "created_at"],
+  });
   const bossPromise = dbAll<Row>("boss_attempts", [eq("user_id", userId), eq("passed", 1)], { columns: ["boss_id"] });
   const schedPromise = dbAll<Row>("review_schedule", [eq("user_id", userId)], { order: [{ col: "due_at", asc: true }] });
   const projectPromise = dbAll<Row>("project_progress", [eq("user_id", userId)]);
   const unlockedPromise = dbAll<Row>("achievements", [eq("user_id", userId)], { columns: ["achievement_id", "unlocked_at"] });
-  const xpLogPromise = dbAll<Row>("xp_events", [eq("user_id", userId)], {
-    columns: ["amount", "reason", "created_at"],
-    order: [{ col: "created_at", asc: false }, { col: "id", asc: false }],
-    limit: 15,
-  });
-  const sidePromise = dbAll<Row>("exercise_attempts", [eq("user_id", userId), eq("lesson_id", "side"), eq("passed", 1)], {
-    columns: ["exercise_id"],
-  });
   const interviewPromise = dbAll<Row>("interviews", [eq("user_id", userId), eq("status", "completed")], {
     columns: ["id", "role", "score", "completed_at"],
     order: [{ col: "completed_at", asc: false }],
@@ -408,52 +408,64 @@ export async function getState(userId: string): Promise<StateView> {
     order: [{ col: "created_at", asc: false }],
     limit: 1,
   });
-  const questsPromise = (async () => {
-    const [p, lessonsLoaded, activityLoaded] = await Promise.all([prefsPromise, lessonPromise, activityPromise]);
-    return listQuests(userId, p, { activityRows: activityLoaded, lessonRows: [...lessonsLoaded.rowsByLesson.values()] });
-  })();
 
   const [
     userRow,
     prefs,
-    xp,
-    career,
-    streak,
     lessonState,
     activityRows,
+    xpEventRows,
+    attemptRows,
+    quizRows,
     bossRows,
     schedRows,
     projectRows,
     unlockedRows,
-    xpLogRows,
-    sideRows,
     interviewRows,
     reportRows,
-    quests,
   ] = await Promise.all([
     userPromise,
     prefsPromise,
-    xpPromise,
-    careerPromise,
-    streakPromise,
     lessonPromise,
     activityPromise,
+    xpEventsPromise,
+    attemptPromise,
+    quizPromise,
     bossPromise,
     schedPromise,
     projectPromise,
     unlockedPromise,
-    xpLogPromise,
-    sidePromise,
     interviewPromise,
     reportPromise,
-    questsPromise,
   ]);
   if (!userRow) throw new Error("User not found.");
+
+  const { lessons, done, rowsByLesson } = lessonState;
+  const lessonRows = [...rowsByLesson.values()];
+  const xp = xpEventRows.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
+  const xpLogRows = xpEventRows.slice(0, 15);
+  const sideRows = attemptRows.filter((r) => String(r.lesson_id) === "side");
+  const career = await computeCareer(userId, {
+    lessonRows,
+    attemptRows: attemptRows.filter((r) => String(r.kind) === "independent"),
+    quizRows,
+    projectRows,
+    bossRows,
+    interviewRows,
+    hasReport: reportRows.length > 0,
+  });
+  const streak = streakInfoFromDays(activityDaysFromRows(activityRows));
+  const quests = await listQuests(userId, prefs, {
+    xpRows: xpEventRows,
+    attemptRows,
+    quizRows,
+    activityRows,
+    lessonRows,
+  });
 
   const qualified =
     career.evidenceCount.capstonesCompleted >= 3 && career.readiness >= 80 && career.interviewsCompleted >= 2;
   const rank = rankForXp(xp, qualified);
-  const { lessons, done, rowsByLesson } = lessonState;
   const now = nowMs();
 
   const activity = activityRows.map((r) => ({ day: String(r.day), seconds: Number(r.seconds ?? 0), xp: Number(r.xp ?? 0) }));

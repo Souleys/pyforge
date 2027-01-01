@@ -4,17 +4,32 @@ import { ALL_LESSONS, BOSSES, PROJECTS, PROJECT_MAP, coreLessons, lessonsOfLevel
 
 type Row = Record<string, unknown>;
 
-export async function computeCareer(userId: string): Promise<CareerView> {
-  const [progress, attemptRows, quizRows, projectRows, bossRows, interviewRows, reportCount] = await Promise.all([
-    dbAll<Row>("lesson_progress", [eq("user_id", userId)], { columns: ["lesson_id", "mastery", "best_quiz", "completed"] }),
-    dbAll<Row>("exercise_attempts", [eq("user_id", userId), eq("kind", "independent"), eq("passed", 1)], {
-      columns: ["lesson_id", "hints_used", "solution_viewed"],
-    }),
-    dbAll<Row>("quiz_attempts", [eq("user_id", userId)], { columns: ["lesson_id", "score", "total"] }),
-    dbAll<Row>("project_progress", [eq("user_id", userId)]),
-    dbAll<Row>("boss_attempts", [eq("user_id", userId), eq("passed", 1)], { columns: ["boss_id"] }),
-    dbAll<Row>("interviews", [eq("user_id", userId), eq("status", "completed")], { columns: ["score"] }),
-    dbCount("career_reports", [eq("user_id", userId)]),
+type CareerPreload = {
+  lessonRows?: Row[];
+  /** Passed attempts with kind "independent". */
+  attemptRows?: Row[];
+  quizRows?: Row[];
+  projectRows?: Row[];
+  /** Passed attempts with boss_id. */
+  bossRows?: Row[];
+  /** Completed interviews. */
+  interviewRows?: Row[];
+  hasReport?: boolean;
+};
+
+export async function computeCareer(userId: string, preload?: CareerPreload): Promise<CareerView> {
+  const [progress, attemptRows, quizRows, projectRows, bossRows, interviewRows, hasReport] = await Promise.all([
+    preload?.lessonRows ??
+      dbAll<Row>("lesson_progress", [eq("user_id", userId)], { columns: ["lesson_id", "mastery", "best_quiz", "completed"] }),
+    preload?.attemptRows ??
+      dbAll<Row>("exercise_attempts", [eq("user_id", userId), eq("kind", "independent"), eq("passed", 1)], {
+        columns: ["lesson_id", "hints_used", "solution_viewed"],
+      }),
+    preload?.quizRows ?? dbAll<Row>("quiz_attempts", [eq("user_id", userId)], { columns: ["lesson_id", "score", "total"] }),
+    preload?.projectRows ?? dbAll<Row>("project_progress", [eq("user_id", userId)]),
+    preload?.bossRows ?? dbAll<Row>("boss_attempts", [eq("user_id", userId), eq("passed", 1)], { columns: ["boss_id"] }),
+    preload?.interviewRows ?? dbAll<Row>("interviews", [eq("user_id", userId), eq("status", "completed")], { columns: ["score"] }),
+    preload?.hasReport ?? dbCount("career_reports", [eq("user_id", userId)]).then((count) => count > 0),
   ]);
   const progMap = new Map(progress.map((r) => [r.lesson_id as string, r]));
   const core = coreLessons();
@@ -62,8 +77,6 @@ export async function computeCareer(userId: string): Promise<CareerView> {
   const bestInterview = interviewScores[0] ?? 0;
   const topTwo = interviewScores.slice(0, 2);
   const topTwoAvg = topTwo.length ? topTwo.reduce((s, n) => s + n, 0) / topTwo.length : 0;
-
-  const hasReport = reportCount > 0;
 
   // --- Components (total 100) ---
   const coverageScore = 25 * coreCoverage * (0.5 + 0.5 * (avgMastery / 100));

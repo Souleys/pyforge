@@ -111,6 +111,9 @@ function buildQuestRows(userId: string, prefs: PreferencesView, now: number): Re
 
 /** Rows already loaded by getState, so quest progress does not query them again. */
 type QuestPreload = {
+  xpRows?: Row[];
+  attemptRows?: Row[];
+  quizRows?: Row[];
   activityRows?: Row[];
   lessonRows?: Row[];
 };
@@ -136,15 +139,17 @@ async function loadMetricInputs(userId: string, metrics: Set<string>, preload?: 
 
   const [xpRows, attemptRows, quizRows, activityRows, lessonRows] = await Promise.all([
     wantsXp
-      ? dbAll<Row>("xp_events", [eq("user_id", userId), gte("day", week)], { columns: ["day", "amount", "source"] })
+      ? (preload?.xpRows ?? dbAll<Row>("xp_events", [eq("user_id", userId), gte("day", week)], { columns: ["day", "amount", "source"] }))
       : Promise.resolve<Row[]>([]),
     wantsAttempts
-      ? dbAll<Row>("exercise_attempts", [eq("user_id", userId), eq("passed", 1)], {
+      ? (preload?.attemptRows ??
+        dbAll<Row>("exercise_attempts", [eq("user_id", userId), eq("passed", 1)], {
           columns: ["lesson_id", "exercise_id", "kind", "hints_used", "solution_viewed", "created_at"],
-        })
+        }))
       : Promise.resolve<Row[]>([]),
     wantsQuiz
-      ? dbAll<Row>("quiz_attempts", [eq("user_id", userId), gte("created_at", weekStart)], { columns: ["score", "total", "created_at"] })
+      ? (preload?.quizRows ??
+        dbAll<Row>("quiz_attempts", [eq("user_id", userId), gte("created_at", weekStart)], { columns: ["score", "total", "created_at"] }))
       : Promise.resolve<Row[]>([]),
     wantsActivity
       ? (preload?.activityRows ?? dbAll<Row>("activity_days", [eq("user_id", userId)], { columns: ["day", "seconds"] }))

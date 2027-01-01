@@ -1,4 +1,4 @@
-import { dbAll, dbGet, dbInsertIgnore, dbUpdate, dayKey, eq, nowMs } from "./db";
+import { dbGet, dbInsertIgnore, dbUpdate, dayKey, eq, nowMs } from "./db";
 
 /** Award XP once per unique source. Returns the amount actually awarded (0 if already claimed). */
 export async function applyXp(userId: string, amount: number, reason: string, source: string): Promise<number> {
@@ -30,9 +30,4 @@ export async function addActivity(userId: string, seconds: number): Promise<void
   } else {
     await dbInsertIgnore("activity_days", { user_id: userId, day, seconds: s, xp: 0 }, ["user_id", "day"]);
   }
-}
-
-export async function getXpTotal(userId: string): Promise<number> {
-  const rows = await dbAll<{ amount: number }>("xp_events", [eq("user_id", userId)], { columns: ["amount"] });
-  return rows.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
 }
