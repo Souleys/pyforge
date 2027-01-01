@@ -31,7 +31,8 @@ export async function POST(req: Request) {
   });
   const link = `${appOrigin(req)}/reset-password?token=${token}`;
   if (mailConfigured()) {
-    await sendMail(user.email, "Reset your PyForge password", `Use this link within one hour to choose a new password:\n\n${link}\n`);
+    const sent = await sendMail(user.email, "Reset your PyForge password", `Use this link within one hour to choose a new password:\n\n${link}\n`);
+    if (!sent) console.error("Password reset email was not sent");
   } else {
     console.info("Password reset link (mail is not configured):", link);
   }

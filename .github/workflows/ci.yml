@@ -41,3 +41,6 @@ jobs:
 
       - name: Check streak freezes and stored rate limits
         run: npx tsx scripts/check-streak-freeze.ts && npx tsx scripts/check-security.ts
+
+      - name: Check mail sender parsing and failure logs
+        run: npx tsx scripts/check-mail.ts
