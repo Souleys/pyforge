@@ -55,10 +55,10 @@ function ExampleCard({ lesson, example, index, viewed, onStudied }: { lesson: { 
   };
 
   return (
-    <div className="card overflow-hidden">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line p-4">
+    <div className="overflow-hidden rounded-xl border border-line/80 bg-surface">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line/80 px-4 py-3">
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wide text-accent">Example {index + 1}</div>
+          <div className="text-xs font-medium text-muted">Example {index + 1}</div>
           <h3 className="mt-0.5 text-base font-semibold">{example.title}</h3>
           <RichText text={example.goal} className="mt-1 text-sm text-muted" />
         </div>
@@ -316,29 +316,29 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
   const idx = lesson.index;
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
+    <div className="mx-auto max-w-3xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Link href="/learn" className="link inline-flex items-center gap-1 text-sm"><ArrowLeft size={14} /> Progression map</Link>
         <span className="text-xs text-muted">Lesson {idx + 1} of {lesson.total}</span>
       </div>
 
-      <header className="card p-5">
+      <header>
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded-full px-2.5 py-0.5 text-xs font-semibold" style={{ backgroundColor: (level?.color ?? "#888") + "22", color: level?.color ?? "#888" }}>
+          <span className="rounded-md px-2 py-0.5 text-xs font-medium" style={{ backgroundColor: (level?.color ?? "#888") + "22", color: level?.color ?? "#888" }}>
             Level {lesson.level} · {level?.title}
           </span>
           {progress?.completed ? <Pill tone="success"><CheckCircle2 size={11} /> Completed</Pill> : null}
         </div>
-        <h1 className="mt-2 text-2xl font-bold"><ReadAlongInline text={lesson.title} owner={raOwner} /></h1>
+        <h1 className="page-title mt-2"><ReadAlongInline text={lesson.title} owner={raOwner} /></h1>
         <p className="mt-1 text-sm text-muted"><ReadAlongInline text={lesson.tagline} owner={raOwner} /></p>
         <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-muted">
           <span className="flex items-center gap-1"><Clock size={13} /> {lesson.minutes} min</span>
           <span className="flex items-center gap-1"><Zap size={13} className="text-gold" /> +{lesson.xp} XP bonus + exercise XP</span>
           <span>Mastery {progress?.mastery ?? 0}%</span>
         </div>
-        <ProgressBar value={progress?.mastery ?? 0} className="mt-2" tone={progress?.completed ? "success" : "accent"} />
+        <ProgressBar value={progress?.mastery ?? 0} className="mt-2 h-1.5" tone={progress?.completed ? "success" : "accent"} />
         {progress?.completed && (
-          <div className="mt-4 rounded-xl border border-success/40 bg-success/10 p-3 text-sm">
+          <div className="notice mt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span><strong>Lesson complete.</strong> Revisit any stage to strengthen mastery — re-solving exercises earns +{5} XP up to twice.</span>
               {next ? (
@@ -349,14 +349,14 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
             </div>
           </div>
         )}
-        <div className="mt-4 rounded-xl border border-line bg-surface2/50 p-3 text-sm">
-          <div className="text-xs font-semibold uppercase tracking-wide text-muted">Before you start — what you already know</div>
+        <div className="mt-4 text-sm">
+          <div className="text-xs font-medium text-muted">Before you start — what you already know</div>
           <RichText text={lesson.connectsFrom} className="mt-1 text-sm text-muted" />
         </div>
       </header>
 
       {/* Stepper */}
-      <nav className="grid grid-cols-3 gap-1.5 sm:grid-cols-6" aria-label="Lesson stages">
+      <nav className="grid grid-cols-2 gap-1 sm:grid-cols-3 lg:flex lg:flex-wrap" aria-label="Lesson stages">
         {tabs.map((t) => {
           const active = tab === t.id;
           return (
@@ -364,8 +364,8 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
               key={t.id}
               type="button"
               onClick={() => selectTab(t.id)}
-              className={`flex min-w-0 items-center justify-center gap-1.5 rounded-xl border px-2 py-2 text-[11px] font-semibold transition sm:gap-2 sm:px-3 sm:text-xs ${
-                active ? "border-accent bg-accent/15 text-accent" : t.done ? "border-success/40 bg-success/5 text-fg" : "border-line bg-surface text-muted hover:text-fg"
+              className={`flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium transition ${
+                active ? "bg-accent/15 text-accent" : t.done ? "text-fg" : "text-muted hover:bg-surface2 hover:text-fg"
               }`}
               aria-current={active ? "step" : undefined}
             >
@@ -373,7 +373,7 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
                 {t.done ? <Check size={12} /> : t.short}
               </span>
               {t.label}
-              {t.hint && <span className="rounded bg-surface2 px-1 text-[10px] text-muted">{t.hint}</span>}
+              {t.hint && <span className="text-[10px] text-muted">{t.hint}</span>}
             </button>
           );
         })}
@@ -381,16 +381,15 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
 
       {/* Stage 1: Explain */}
       {tab === "explain" && (
-        <div className="space-y-4 fade-up">
-          <div className="card p-5">
+        <div className="space-y-6 fade-up">
+          <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold uppercase tracking-wide text-accent">Stage 1 · Explain</div>
+              <h2 className="text-lg font-semibold tracking-tight"><span data-ra-owner={raOwner}>What you will be able to do</span></h2>
               <div className="flex items-center gap-2">
                 <ReadAloudNote />
                 <ReadAloudButton id={raOwner} script={raScript} what="this lesson" />
               </div>
             </div>
-            <h2 className="mt-1 text-lg font-bold"><span data-ra-owner={raOwner}>What you will be able to do</span></h2>
             <ul className="mt-2 space-y-1.5 text-sm text-muted">
               {lesson.objectives.map((o, i) => (
                 <li key={i} className="flex gap-2"><Target size={14} className="mt-0.5 shrink-0 text-accent" /><ReadAlongRichText text={o} owner={raOwner} className="[&_p]:leading-snug" /></li>
@@ -398,25 +397,25 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
             </ul>
           </div>
           {lesson.explain.map((block, i) => (
-            <article key={i} className="card p-5">
-              <h3 className="text-base font-bold"><ReadAlongInline text={block.heading} owner={raOwner} /></h3>
-              <ReadAlongRichText text={block.body} owner={raOwner} className="mt-2 text-sm text-fg/90" />
+            <article key={i}>
+              <h3 className="text-base font-semibold"><ReadAlongInline text={block.heading} owner={raOwner} /></h3>
+              <ReadAlongRichText text={block.body} owner={raOwner} className="mt-2 text-sm leading-relaxed text-fg/90" />
               {block.analogy && (
-                <div className="mt-3 rounded-xl border border-accent2/30 bg-accent2/5 p-3 text-sm">
-                  <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-accent2"><span data-ra-owner={raOwner}>Analogy</span></div>
+                <div className="mt-3 text-sm">
+                  <div className="mb-1 text-xs font-medium text-accent2"><span data-ra-owner={raOwner}>Analogy</span></div>
                   <ReadAlongRichText text={block.analogy} owner={raOwner} className="text-muted" />
                 </div>
               )}
               {block.professional && (
-                <div className="mt-3 rounded-xl border border-line bg-surface2/40 p-3 text-sm">
-                  <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted"><span data-ra-owner={raOwner}>In professional work</span></div>
+                <div className="mt-3 text-sm">
+                  <div className="mb-1 text-xs font-medium text-muted"><span data-ra-owner={raOwner}>In professional work</span></div>
                   <ReadAlongRichText text={block.professional} owner={raOwner} className="text-muted" />
                 </div>
               )}
             </article>
           ))}
-          <div className="card p-5">
-            <h3 className="text-base font-bold"><span data-ra-owner={raOwner}>Lesson vocabulary</span></h3>
+          <div>
+            <h3 className="text-base font-semibold"><span data-ra-owner={raOwner}>Lesson vocabulary</span></h3>
             <div className="mt-2 flex flex-wrap gap-1.5" data-ra-owner={raOwner}>
               {lesson.concepts.map((c) => <span key={c} className="chip">{c}</span>)}
             </div>
@@ -442,9 +441,9 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
 
       {/* Stage 2: Demonstrate */}
       {tab === "examples" && (
-        <div className="space-y-4 fade-up">
-          <div className="card p-4">
-            <div className="text-xs font-semibold uppercase tracking-wide text-accent">Stage 2 · Demonstrate</div>
+        <div className="space-y-5 fade-up">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">Demonstrate</h2>
             <p className="mt-1 text-sm text-muted">
               Work through each example: predict first, run it, then read the line-by-line notes. Run (or study) every example to unlock the full demonstration XP.
             </p>
@@ -478,13 +477,13 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
       {/* Stage 3: Guided practice */}
       {tab === "guided" && (
         <div className="space-y-4 fade-up">
-          <div className="card p-4">
-            <div className="text-xs font-semibold uppercase tracking-wide text-accent">Stage 3 · Guided practice</div>
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">Guided practice</h2>
             <p className="mt-1 text-sm text-muted">
               This exercise practises exactly what the examples showed. Use the hints one at a time if you get stuck — you still earn XP, just a little less than solving it cold.
             </p>
           </div>
-          <div className="card p-4 sm:p-5">
+          <div>
             <ExercisePanel
               key={`${lesson.id}-guided`}
               storageKey={`pf:ex:${lesson.id}:guided`}
@@ -509,13 +508,13 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
       {/* Stage 4: Independent practice */}
       {tab === "independent" && (
         <div className="space-y-4 fade-up">
-          <div className="card p-4">
-            <div className="text-xs font-semibold uppercase tracking-wide text-accent">Stage 4 · Independent practice</div>
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">Independent practice</h2>
             <p className="mt-1 text-sm text-muted">
               Now solve a problem on your own. The checks include hidden cases, so make sure your solution works in general — not only for the sample. Solving with no hints earns the most XP.
             </p>
           </div>
-          <div className="card p-4 sm:p-5">
+          <div>
             <ExercisePanel
               key={`${lesson.id}-independent`}
               storageKey={`pf:ex:${lesson.id}:independent`}
@@ -540,8 +539,8 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
       {/* Stage 5: Knowledge check */}
       {tab === "quiz" && (
         <div className="space-y-4 fade-up">
-          <div className="card p-4">
-            <div className="text-xs font-semibold uppercase tracking-wide text-accent">Stage 5 · Knowledge check</div>
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">Knowledge check</h2>
             <p className="mt-1 text-sm text-muted">
               This checks understanding, not memory: pick the right option, predict output, spot bugs, and write short answers. You need 70% to pass. Retakes are always allowed.
             </p>
@@ -551,7 +550,7 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
               </div>
             )}
           </div>
-          <div className="card p-4 sm:p-5">
+          <div>
             <Quiz
               key={`${lesson.id}-quiz`}
               questions={lesson.quiz}
@@ -574,13 +573,12 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
 
       {/* Stage 6 & 7: Reinforcement + progression */}
       {tab === "reinforce" && (
-        <div className="space-y-4 fade-up">
-          <div className="card p-5">
-            <div className="text-xs font-semibold uppercase tracking-wide text-accent">Stage 6 · Reinforcement</div>
-            <h2 className="mt-1 text-lg font-bold">If this still feels shaky, that is normal</h2>
+        <div className="space-y-6 fade-up">
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">If this still feels shaky, that is normal</h2>
             <p className="mt-1 text-sm text-muted">Struggling is information, not failure. Here is the same idea explained a different way, broken into smaller pieces, with an easier exercise.</p>
-            <div className="mt-3 rounded-xl border border-gold/30 bg-gold/5 p-3 text-sm">
-              <div className="mb-1 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gold"><Lightbulb size={13} /> Signs you may want reinforcement</div>
+            <div className="mt-3 text-sm">
+              <div className="mb-1 flex items-center gap-1.5 text-xs font-medium text-gold"><Lightbulb size={13} /> Signs you may want reinforcement</div>
               <ul className="list-disc space-y-1 pl-4 text-muted">
                 {lesson.remediation.signs.map((s, i) => <li key={i}><RichText text={s} className="[&_p]:inline" /></li>)}
               </ul>
@@ -590,8 +588,8 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
                 <h3 className="text-sm font-bold">A different way to see it</h3>
                 <RichText text={lesson.remediation.explainAgain} className="mt-1 text-sm text-muted" />
               </div>
-              <div className="rounded-xl border border-accent2/30 bg-accent2/5 p-3 text-sm">
-                <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-accent2">New analogy</div>
+              <div className="text-sm">
+                <div className="mb-1 text-xs font-medium text-accent2">New analogy</div>
                 <RichText text={lesson.remediation.analogy} className="text-muted" />
               </div>
               <div>
@@ -608,10 +606,10 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
             </div>
           </div>
 
-          <div className="card p-4 sm:p-5">
+          <div>
             <div className="flex items-center gap-2">
               <Wrench size={16} className="text-accent" />
-              <h3 className="font-bold">Easier practice — rebuild confidence first</h3>
+              <h3 className="font-semibold">Easier practice — rebuild confidence first</h3>
             </div>
             <p className="mt-1 text-sm text-muted">This version is smaller and not graded. Solve it, then return to the original exercise with fresh eyes.</p>
             <div className="mt-4">
@@ -627,20 +625,19 @@ export default function LessonPlayer({ lessonId }: { lessonId: string }) {
             </div>
           </div>
 
-          <div className="card p-5">
-            <div className="text-xs font-semibold uppercase tracking-wide text-accent">Stage 7 · Progression</div>
-            <h2 className="mt-1 text-lg font-bold">What you now know — and where it leads</h2>
+          <div>
+            <h2 className="text-lg font-semibold tracking-tight">What you now know — and where it leads</h2>
             <ul className="mt-2 space-y-1.5 text-sm text-muted">
               {lesson.recap.map((r, i) => (
                 <li key={i} className="flex gap-2"><Check size={14} className="mt-0.5 shrink-0 text-success" /><RichText text={r} className="[&_p]:leading-snug" /></li>
               ))}
             </ul>
-            <div className="mt-4 rounded-xl border border-line bg-surface2/40 p-3 text-sm">
-              <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">How this is used in a real job</div>
+            <div className="mt-4 text-sm">
+              <div className="mb-1 text-xs font-medium text-muted">How this is used in a real job</div>
               <RichText text={lesson.jobContext} className="text-muted" />
             </div>
-            <div className="mt-3 rounded-xl border border-accent/30 bg-accent/5 p-3 text-sm">
-              <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-accent">What comes next and why</div>
+            <div className="mt-3 text-sm">
+              <div className="mb-1 text-xs font-medium text-accent">What comes next and why</div>
               <RichText text={lesson.nextUp} className="text-muted" />
             </div>
             <div className="mt-4 flex flex-wrap gap-2">

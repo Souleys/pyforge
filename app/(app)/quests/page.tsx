@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Check, Gift, Swords, Lock, Bug, Briefcase, ChevronDown, ChevronUp } from "lucide-react";
 import { useApp } from "@/components/app-context";
-import { PageLoader, ProgressBar, Pill, RichText } from "@/components/ui";
+import { PageLoader, ProgressBar, Pill, RichText, PageHeader } from "@/components/ui";
 import SideChallenge from "@/components/side-challenge";
 import { type SubmitOutcome, type SubmitPayload } from "@/components/exercise-panel";
 
@@ -39,7 +39,7 @@ export default function QuestsPage() {
   };
 
   const questCard = (q: (typeof state.quests)[number]) => (
-    <div key={q.id} className={`rounded-xl border p-4 ${q.claimed ? "border-success/30 bg-success/5" : q.complete ? "border-gold/50 bg-gold/5" : "border-line bg-surface2/50"}`}>
+    <div key={q.id} className={`py-3 ${q.claimed ? "opacity-80" : ""}`}>
       <div className="flex items-start justify-between gap-2">
         <div>
           <div className="flex flex-wrap items-center gap-2">
@@ -64,43 +64,40 @@ export default function QuestsPage() {
   );
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Quests &amp; challenges</h1>
-        <p className="mt-1 max-w-2xl text-sm text-muted">
-          Daily quests keep the habit alive, weekly challenges push you further, side quests add realistic debugging practice, and bosses test several concepts at once.
-        </p>
-      </div>
+    <div className="page">
+      <PageHeader title="Quests & challenges">
+        Daily quests keep the habit alive, weekly challenges push you further, side quests add realistic debugging practice, and bosses test several concepts at once.
+      </PageHeader>
 
-      <div className="grid gap-4 lg:grid-cols-2">
-        <section className="card p-5">
+      <div className="grid gap-8 lg:grid-cols-2">
+        <section>
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold">Daily quests</h2>
+            <h2 className="section-title">Daily quests</h2>
             <Pill tone="muted">Resets at midnight</Pill>
           </div>
-          <div className="mt-3 space-y-3">{daily.map(questCard)}</div>
+          <div className="mt-2 divide-y divide-line/80">{daily.map(questCard)}</div>
         </section>
-        <section className="card p-5">
+        <section>
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold">Weekly challenges</h2>
+            <h2 className="section-title">Weekly challenges</h2>
             <Pill tone="muted">Resets on Monday</Pill>
           </div>
-          <div className="mt-3 space-y-3">{weekly.map(questCard)}</div>
+          <div className="mt-2 divide-y divide-line/80">{weekly.map(questCard)}</div>
         </section>
       </div>
 
-      <section className="space-y-3">
-        <h2 className="text-xl font-bold">Boss assessments</h2>
+      <section>
+        <h2 className="text-lg font-semibold tracking-tight">Boss assessments</h2>
         <p className="max-w-3xl text-sm text-muted">
           Each boss combines the concepts of a whole level: a timed mixed quiz plus a coding challenge that needs the level&apos;s ideas together. Pass at {state.catalog.bosses[0]?.passPercent ?? 70}% or more and solve the challenge to defeat it. Retries are unlimited.
         </p>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="mt-3 divide-y divide-line/80">
           {state.catalog.bosses.map((boss) => {
             const passed = state.levels.find((l) => l.id === boss.level)?.bossPassed;
             const remaining = state.catalog.lessons.filter((lesson) => lesson.level === boss.level && !state.lessons[lesson.id]?.completed);
             const locked = remaining.length > 0 || boss.requires.some((r) => !state.lessons[r]?.completed);
             return (
-              <div key={boss.id} className={`card-2 p-4 ${passed ? "border-gold/40" : ""}`}>
+              <div key={boss.id} className="py-4">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -129,10 +126,10 @@ export default function QuestsPage() {
         </div>
       </section>
 
-      <section className="space-y-3">
-        <h2 className="text-xl font-bold">Side quests — debugging &amp; real-world scenarios</h2>
-        <p className="max-w-3xl text-sm text-muted">Optional challenges with real bugs and practical scenarios. Solve one, then claim its XP on this page.</p>
-        <div className="grid gap-3 md:grid-cols-2">
+      <section>
+        <h2 className="text-lg font-semibold tracking-tight">Side quests — debugging &amp; real-world scenarios</h2>
+        <p className="mt-1 max-w-3xl text-sm text-muted">Optional challenges with real bugs and practical scenarios. Solve one, then claim its XP on this page.</p>
+        <div className="mt-3 divide-y divide-line/80">
           {sideQuests.map((q) => {
             const sideId = String(q.meta.sideId ?? "");
             const side = state.catalog.sides.find((s) => s.id === sideId);
@@ -140,7 +137,7 @@ export default function QuestsPage() {
             const open = expandedSide === sideId;
             const solved = state.sideQuests.find((s) => s.id === sideId)?.solved;
             return (
-              <div key={q.id} className={`card-2 p-4 ${solved ? "border-success/40" : ""}`}>
+              <div key={q.id} className="py-4">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2">
                     {side.kind === "debug" ? <Bug size={16} className="text-danger" /> : <Briefcase size={16} className="text-accent2" />}

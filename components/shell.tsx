@@ -82,35 +82,35 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   const activeTitle = state.lessons[state.nextLesson?.id ?? ""]?.status;
 
   const sidebar = (
-    <div className="flex h-full flex-col gap-3 p-4">
+    <div className="flex h-full flex-col gap-4 p-4">
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto">
         <Link href="/dashboard" className="flex items-center gap-2.5 px-1" onClick={() => setMenuOpen(false)}>
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent/15 text-accent">
-            <Code2 size={20} />
+          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
+            <Code2 size={18} />
           </span>
           <span>
-            <span className="block text-base font-bold leading-tight">PyForge</span>
+            <span className="block text-[15px] font-semibold leading-tight">PyForge</span>
             <span className="block text-[11px] text-muted">Python · beginner to career</span>
           </span>
         </Link>
 
-        <div className="card-2 p-3">
+        <div className="px-1">
           <div className="flex items-center justify-between text-xs text-muted">
-            <span className="font-semibold text-fg">{state.rank.name}</span>
+            <span className="font-medium text-fg">{state.rank.name}</span>
             <span>Rank {state.rank.index}/10</span>
           </div>
-          <ProgressBar value={rankPct} className="mt-2" tone="gold" />
+          <ProgressBar value={rankPct} className="mt-2 h-1.5" tone="gold" />
           <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted">
             <span className="flex items-center gap-1"><Zap size={12} className="text-gold" /> {state.xp.toLocaleString()} XP</span>
             <span>{state.rank.nextXp ? `${(state.rank.nextXp - state.xp).toLocaleString()} to next` : "Top rank"}</span>
           </div>
-          <div className="mt-2 flex items-center justify-between text-[11px] text-muted">
+          <div className="mt-1.5 flex items-center justify-between text-[11px] text-muted">
             <span className="flex items-center gap-1"><Flame size={12} className={state.streak > 0 ? "text-accent2" : ""} /> {state.streak}-day streak</span>
             <span>{fmtMinutes(state.minutesToday)} today</span>
           </div>
         </div>
 
-        <nav className="flex flex-1 flex-col gap-1" aria-label="Main navigation">
+        <nav className="flex flex-1 flex-col gap-0.5" aria-label="Main navigation">
           {NAV.map((item) => {
             const Icon = item.icon;
             const active = pathname === item.href || pathname.startsWith(item.href + "/");
@@ -119,15 +119,15 @@ export default function Shell({ children }: { children: React.ReactNode }) {
                 key={item.href}
                 href={item.href}
                 onClick={() => setMenuOpen(false)}
-                className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition ${
-                  active ? "bg-accent/15 text-accent" : "text-muted hover:bg-surface2 hover:text-fg"
+                className={`flex min-h-10 items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                  active ? "bg-accent/12 text-accent" : "text-muted hover:bg-surface2 hover:text-fg"
                 }`}
                 aria-current={active ? "page" : undefined}
               >
-                <Icon size={17} />
+                <Icon size={16} />
                 <span>{item.label}</span>
                 {item.href === "/review" && dueCount > 0 && (
-                  <span className="ml-auto rounded-full bg-accent px-2 py-0.5 text-[10px] font-bold text-[var(--btn-fg)]">{dueCount}</span>
+                  <span className="ml-auto rounded-md bg-accent px-1.5 py-0.5 text-[10px] font-bold text-[var(--btn-fg)]">{dueCount}</span>
                 )}
                 {item.href === "/quests" && rewardReady && (
                   <span className="ml-auto h-2 w-2 rounded-full bg-gold" aria-label="Quest reward ready" />
@@ -143,10 +143,10 @@ export default function Shell({ children }: { children: React.ReactNode }) {
         </nav>
       </div>
 
-      <div className="shrink-0 space-y-2 border-t border-line pt-3">
+      <div className="shrink-0 space-y-2 border-t border-line/80 pt-3">
         <InstallAppButton />
         <ThemePicker openUp />
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 px-1">
           <div className="min-w-0">
             <div className="truncate text-sm font-medium">{state.user.name}</div>
             <div className="truncate text-[11px] text-muted">{state.user.email}</div>
@@ -162,11 +162,11 @@ export default function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh bg-bg text-fg">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r border-line bg-surface lg:block">{sidebar}</aside>
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-[15.5rem] border-r border-line/80 bg-surface lg:block">{sidebar}</aside>
 
       {/* Mobile top bar */}
       <header
-        className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-line bg-surface/95 px-4 pb-2.5 backdrop-blur lg:hidden"
+        className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-line/80 bg-surface/95 px-4 pb-2.5 backdrop-blur lg:hidden"
         style={{ paddingTop: "calc(0.625rem + env(safe-area-inset-top))" }}
       >
         <Link href="/dashboard" className="flex items-center gap-2 font-bold">
@@ -198,16 +198,16 @@ export default function Shell({ children }: { children: React.ReactNode }) {
       )}
 
       <main
-        className="px-4 pt-4 sm:px-6 sm:pt-5 lg:ml-64 lg:px-8 lg:pb-24 lg:pt-7"
-        style={{ paddingBottom: "calc(6rem + env(safe-area-inset-bottom))" }}
+        className="px-4 pt-5 sm:px-6 sm:pt-6 lg:ml-[15.5rem] lg:px-10 lg:pb-16 lg:pt-8"
+        style={{ paddingBottom: "calc(7rem + env(safe-area-inset-bottom))" }}
       >
-        <div className="mx-auto max-w-6xl">{children}</div>
+        <div className="mx-auto w-full max-w-[70rem]">{children}</div>
       </main>
 
       {/* Mobile bottom tabs */}
       <nav
         aria-label="Quick navigation"
-        className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 backdrop-blur lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 border-t border-line/80 bg-surface/95 backdrop-blur lg:hidden"
         style={{ paddingBottom: "env(safe-area-inset-bottom)" }}
       >
         <div className="grid grid-cols-5">

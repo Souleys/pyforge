@@ -7,7 +7,7 @@ import ThemePicker from "@/components/theme-picker";
 import ApiKeyPanel from "@/components/api-key-panel";
 import ChangePasswordPanel from "@/components/change-password-panel";
 import { useVoices } from "@/components/read-aloud";
-import { PageLoader, Pill, ProgressBar, AchIcon, fmtMinutes, timeAgo } from "@/components/ui";
+import { PageLoader, Pill, ProgressBar, AchIcon, fmtMinutes, timeAgo, PageHeader } from "@/components/ui";
 import { SPEECH_RATES, pickBestVoice } from "@/lib/speech";
 import { GEMINI_VOICES, geminiVoiceDisplayName, geminiVoiceValue, parseGeminiVoice } from "@/lib/providers";
 import type { PreferencesView } from "@/lib/types";
@@ -82,48 +82,47 @@ export default function ProfilePage() {
   const maxSec = Math.max(60, ...days.map((d) => d.seconds));
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold">Profile &amp; preferences</h1>
-          <p className="mt-1 text-sm text-muted">
-            {state.user.name} · {state.user.email} · member since {new Date(state.user.createdAt).toLocaleDateString()}
-          </p>
-        </div>
-        <button type="button" onClick={logout} className="btn-ghost">
-          <LogOut size={15} /> Sign out
-        </button>
-      </div>
+    <div className="page">
+      <PageHeader
+        title="Profile & preferences"
+        action={
+          <button type="button" onClick={logout} className="btn-ghost">
+            <LogOut size={15} /> Sign out
+          </button>
+        }
+      >
+        {state.user.name} · {state.user.email} · member since {new Date(state.user.createdAt).toLocaleDateString()}
+      </PageHeader>
 
       {/* Stats */}
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="card p-4">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted"><span>Rank</span><Zap size={15} className="text-gold" /></div>
-          <div className="mt-1 text-xl font-bold">{state.rank.name}</div>
+      <section className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+        <div>
+          <div className="flex items-center justify-between text-xs text-muted"><span>Rank</span><Zap size={15} className="text-gold" /></div>
+          <div className="mt-1 text-xl font-semibold">{state.rank.name}</div>
           <div className="mt-1 text-xs text-muted">{state.xp.toLocaleString()} XP · rank {state.rank.index}/10</div>
-          <ProgressBar className="mt-2" tone="gold" value={state.rank.nextXp ? ((state.xp - state.rank.minXp) / (state.rank.nextXp - state.rank.minXp)) * 100 : 100} />
+          <ProgressBar className="mt-2 h-1.5" tone="gold" value={state.rank.nextXp ? ((state.xp - state.rank.minXp) / (state.rank.nextXp - state.rank.minXp)) * 100 : 100} />
           <div className="mt-1 text-[11px] text-muted">{state.rank.nextXp ? `${(state.rank.nextXp - state.xp).toLocaleString()} XP to rank ${state.rank.index + 1}` : "Highest rank reached"}</div>
         </div>
-        <div className="card p-4">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted"><span>Streak</span><Flame size={15} className="text-accent2" /></div>
-          <div className="mt-1 text-2xl font-bold">{state.streak} day{state.streak === 1 ? "" : "s"}</div>
+        <div>
+          <div className="flex items-center justify-between text-xs text-muted"><span>Streak</span><Flame size={15} className="text-accent2" /></div>
+          <div className="mt-1 text-2xl font-semibold">{state.streak} day{state.streak === 1 ? "" : "s"}</div>
           <div className="mt-1 text-xs text-muted">Longest: {state.longestStreak} days · {state.activeToday ? "active today" : "not active yet today"}</div>
         </div>
-        <div className="card p-4">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted"><span>Study time</span><Clock size={15} className="text-accent" /></div>
-          <div className="mt-1 text-2xl font-bold">{fmtMinutes(state.totalMinutes)}</div>
+        <div>
+          <div className="flex items-center justify-between text-xs text-muted"><span>Study time</span><Clock size={15} className="text-accent" /></div>
+          <div className="mt-1 text-2xl font-semibold">{fmtMinutes(state.totalMinutes)}</div>
           <div className="mt-1 text-xs text-muted">{fmtMinutes(state.minutesToday)} today · goal {state.prefs.dailyGoalMinutes} min/day</div>
         </div>
-        <div className="card p-4">
-          <div className="flex items-center justify-between text-xs font-semibold uppercase tracking-wide text-muted"><span>Curriculum</span><BookOpen size={15} className="text-accent" /></div>
-          <div className="mt-1 text-2xl font-bold">{state.lessonsCompleted}/{state.totalLessons}</div>
+        <div>
+          <div className="flex items-center justify-between text-xs text-muted"><span>Curriculum</span><BookOpen size={15} className="text-accent" /></div>
+          <div className="mt-1 text-2xl font-semibold">{state.lessonsCompleted}/{state.totalLessons}</div>
           <div className="mt-1 text-xs text-muted">{state.quizzesPassed} quizzes passed · {state.projectsCompleted} projects · {state.bossesPassed} bosses</div>
         </div>
       </section>
 
       {/* Activity strip */}
-      <section className="card p-5">
-        <h2 className="font-bold">Last 28 days</h2>
+      <section>
+        <h2 className="section-title">Last 28 days</h2>
         <div className="mt-3 flex items-end gap-1" aria-label="Daily study minutes, last 28 days">
           {days.map((d) => {
             const mins = Math.round(d.seconds / 60);
@@ -138,8 +137,8 @@ export default function ProfilePage() {
       </section>
 
       {/* Preferences */}
-      <section className="card p-5">
-        <h2 className="font-bold">Learning preferences</h2>
+      <section>
+        <h2 className="section-title">Learning preferences</h2>
         <p className="mt-1 text-xs text-muted">Saved to your account. They change daily quest targets, tutor style hints, the interface theme, and the read-aloud voice and speed.</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
@@ -239,7 +238,7 @@ export default function ProfilePage() {
             </select>
           </div>
         </div>
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-surface2/40 p-3">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <label className="flex cursor-pointer items-center gap-3 text-sm">
             <input type="checkbox" className="h-4 w-4 accent-[var(--accent)]" checked={form.reminders} onChange={(e) => setForm({ ...form, reminders: e.target.checked })} />
             <span>
@@ -259,8 +258,8 @@ export default function ProfilePage() {
       {/* Account security */}
       <ChangePasswordPanel />
 
-      <section className="card p-5">
-        <h2 className="font-bold">Account data</h2>
+      <section>
+        <h2 className="section-title">Account data</h2>
         <p className="mt-1 text-sm text-muted">Export your progress, publish a portfolio, or delete the account. Streak freezes left: {state.streakFreezes}.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           <a href="/api/account/export" className="btn-soft text-sm">Export progress</a>
@@ -282,14 +281,14 @@ export default function ProfilePage() {
       </section>
 
       {/* Achievements */}
-      <section className="card p-5">
+      <section>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="font-bold">Achievements</h2>
+          <h2 className="section-title">Achievements</h2>
           <Pill tone="gold">{unlockedAchievements.length}/{state.achievements.length} unlocked</Pill>
         </div>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
           {[...unlockedAchievements, ...lockedAchievements].map((a) => (
-            <div key={a.id} className={`flex items-start gap-3 rounded-xl border p-3 ${a.unlocked ? "border-line bg-surface2/60" : "border-line bg-surface2/20 opacity-70"}`}>
+            <div key={a.id} className={`flex items-start gap-3 py-1 ${a.unlocked ? "" : "opacity-70"}`}>
               <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${a.unlocked ? (a.tier === "platinum" ? "bg-accent2/20 text-accent2" : a.tier === "gold" ? "bg-gold/20 text-gold" : a.tier === "silver" ? "bg-accent/15 text-accent" : "bg-surface2 text-muted") : "bg-surface2 text-muted"}`}>
                 {a.unlocked ? <AchIcon name={a.icon} size={17} /> : <Lock size={14} />}
               </span>
@@ -307,8 +306,8 @@ export default function ProfilePage() {
       </section>
 
       {/* XP log */}
-      <section className="card p-5">
-        <h2 className="font-bold">Recent XP</h2>
+      <section>
+        <h2 className="section-title">Recent XP</h2>
         {state.xpLog.length === 0 ? (
           <p className="mt-2 text-sm text-muted">No XP yet. Read a lesson or solve an exercise to get started.</p>
         ) : (

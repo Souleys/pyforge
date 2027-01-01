@@ -100,7 +100,7 @@ export default function InterviewPage() {
     return (
       <div className="mx-auto max-w-4xl space-y-5">
         <Link href="/career" className="link inline-flex items-center gap-1 text-sm"><ArrowLeft size={14} /> Career centre</Link>
-        <header className="card p-5 sm:p-6">
+        <header>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <div className="text-xs font-semibold uppercase tracking-wide text-accent2">Mock interview result</div>
@@ -141,7 +141,7 @@ export default function InterviewPage() {
         </header>
 
         {fb?.items.map((item, i) => (
-          <section key={item.id} className="card p-5">
+          <section key={item.id} className="border-t border-line/80 pt-5">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <div className="text-xs font-semibold uppercase tracking-wide text-muted">Question {i + 1} · {CATEGORY_LABEL[item.category] ?? item.category}</div>
@@ -175,8 +175,8 @@ export default function InterviewPage() {
           </section>
         ))}
 
-        <div className="card p-5">
-          <h2 className="font-bold">Next steps</h2>
+        <div>
+          <h2 className="section-title">Next steps</h2>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Link href="/career" className="btn-primary"><RotateCcw size={15} /> Another interview / career centre</Link>
             <Link href="/projects" className="btn-soft">Strengthen your portfolio</Link>
@@ -195,7 +195,7 @@ export default function InterviewPage() {
         <span className="text-xs text-muted">Question {Math.min(idx + 1, total)} of {total}</span>
       </div>
 
-      <header className="card p-5">
+      <header>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <div className="text-xs font-semibold uppercase tracking-wide text-accent2">Mock interview · {interview.role}</div>
@@ -218,7 +218,7 @@ export default function InterviewPage() {
       </header>
 
       {q && (
-        <section className="card p-5">
+        <section>
           <div className="flex flex-wrap items-center gap-2">
             <Pill tone="muted">{CATEGORY_LABEL[q.category] ?? q.category}</Pill>
             <span className="text-xs text-muted">Question {idx + 1}</span>

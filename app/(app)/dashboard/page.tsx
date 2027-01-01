@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowRight, ChevronDown } from "lucide-react";
 import { useApp } from "@/components/app-context";
-import { PageLoader, ProgressBar, RichText, AchIcon, fmtMinutes, timeAgo } from "@/components/ui";
+import { PageLoader, ProgressBar, RichText, AchIcon, fmtMinutes, timeAgo, PageHeader } from "@/components/ui";
 import { LEVELS } from "@/lib/curriculum/levels";
 
 function SummaryItem({ href, label, value, sub }: { href: string; label: string; value: string; sub: string }) {
@@ -58,118 +58,122 @@ export default function DashboardPage() {
   ];
 
   return (
-    <div className="mx-auto max-w-3xl space-y-8">
-      {!state.user.emailVerified && (
-        <section className="card p-4 text-sm">
-          <div className="font-semibold">Confirm your email</div>
-          <p className="mt-1 text-muted">Your account works now. Confirm the email when you can, so password reset can reach you.</p>
-          <button
-            type="button"
-            className="btn-soft mt-3 text-sm"
-            onClick={async () => {
-              const res = await fetch("/api/auth/resend-verification", { method: "POST" });
-              const data = await res.json().catch(() => ({}));
-              window.alert(String(data.message ?? data.error ?? "Verification requested."));
-            }}
-          >
-            Resend verification link
-          </button>
-        </section>
-      )}
-      {!state.onboardingDone && (
-        <section className="card p-4 text-sm">
-          <div className="font-semibold">New here, or already know some Python?</div>
-          <p className="mt-1 text-muted">Take an optional placement check. A strong score unlocks later early levels without marking those lessons complete.</p>
-          <button
-            type="button"
-            className="btn-soft mt-3 text-sm"
-            onClick={async () => {
-              const answers = { p1: "1", p2: "0", p3: "2", p4: "1" };
-              // The dashboard button opens the placement page rather than submitting answers here.
-              window.location.href = "/placement";
-              void answers;
-            }}
-          >
-            Take the placement check
-          </button>
-        </section>
-      )}
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight">{greeting}, {state.user.name.split(" ")[0]}</h1>
-        <p className="mt-1 text-sm text-muted">
-          {state.streak > 0 ? `${state.streak}-day streak. ` : ""}
-          {fmtMinutes(state.minutesToday)} studied today of your {dailyGoal}-minute goal.
-        </p>
-      </header>
+    <div className="page">
+      <PageHeader title={`${greeting}, ${state.user.name.split(" ")[0]}`}>
+        {state.streak > 0 ? `${state.streak}-day streak. ` : ""}
+        {fmtMinutes(state.minutesToday)} studied today of your {dailyGoal}-minute goal.
+      </PageHeader>
 
-      {/* The one thing to do now. */}
-      <section className="rounded-2xl border border-line bg-surface p-6 sm:p-8">
-        <p className="text-sm text-muted">Next step</p>
-        {next ? (
-          <>
-            <h2 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">{next.title}</h2>
-            <p className="mt-2 text-sm text-muted">Level {next.level}, {next.levelTitle}</p>
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">{next.reason}</p>
-            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
-              <Link href={`/learn/${next.id}`} className="btn-primary">
-                {nextInProgress ? "Continue lesson" : "Start lesson"} <ArrowRight size={16} />
-              </Link>
-              {state.dueReviews.length > 0 && (
-                <Link href="/review" className="link text-sm">
-                  {state.dueReviews.length} review{state.dueReviews.length === 1 ? "" : "s"} due
-                </Link>
-              )}
-              {readyToClaim > 0 && (
-                <Link href="/quests" className="link text-sm">
-                  {readyToClaim} reward{readyToClaim === 1 ? "" : "s"} to claim
-                </Link>
-              )}
-            </div>
-          </>
-        ) : (
-          <>
-            <h2 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">All lessons completed</h2>
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
-              Every lesson is done. Keep skills sharp with reviews and boss assessments, and finish your capstones.
-            </p>
-            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
-              <Link href="/review" className="btn-primary">Review due lessons <ArrowRight size={16} /></Link>
-              <Link href="/projects" className="link text-sm">Work on projects</Link>
-            </div>
-          </>
-        )}
-      </section>
+      {(!state.user.emailVerified || !state.onboardingDone) && (
+        <div className="grid gap-3 md:grid-cols-2">
+          {!state.user.emailVerified && (
+            <section className="notice">
+              <div className="font-medium">Confirm your email</div>
+              <p className="mt-1 text-muted">Your account works now. Confirm the email when you can, so password reset can reach you.</p>
+              <button
+                type="button"
+                className="btn-soft mt-3 text-sm"
+                onClick={async () => {
+                  const res = await fetch("/api/auth/resend-verification", { method: "POST" });
+                  const data = await res.json().catch(() => ({}));
+                  window.alert(String(data.message ?? data.error ?? "Verification requested."));
+                }}
+              >
+                Resend verification link
+              </button>
+            </section>
+          )}
+          {!state.onboardingDone && (
+            <section className="notice">
+              <div className="font-medium">New here, or already know some Python?</div>
+              <p className="mt-1 text-muted">Take an optional placement check. A strong score unlocks later early levels without marking those lessons complete.</p>
+              <button
+                type="button"
+                className="btn-soft mt-3 text-sm"
+                onClick={async () => {
+                  const answers = { p1: "1", p2: "0", p3: "2", p4: "1" };
+                  // The dashboard button opens the placement page rather than submitting answers here.
+                  window.location.href = "/placement";
+                  void answers;
+                }}
+              >
+                Take the placement check
+              </button>
+            </section>
+          )}
+        </div>
+      )}
 
-      {/* Quiet numbers. Each one links to the page with the full picture. */}
-      <section aria-label="Progress summary" className="grid grid-cols-2 gap-x-6 gap-y-5 border-t border-line pt-6 sm:grid-cols-4">
-        <SummaryItem
-          href="/profile"
-          label="Total XP"
-          value={state.xp.toLocaleString()}
-          sub={`${state.rank.name}, rank ${state.rank.index} of 10`}
-        />
-        <SummaryItem
-          href="/profile"
-          label="Streak"
-          value={`${state.streak} day${state.streak === 1 ? "" : "s"}`}
-          sub={state.activeToday ? "Active today" : "Not active yet today"}
-        />
-        <SummaryItem
-          href="/learn"
-          label="Lessons"
-          value={`${state.lessonsCompleted} of ${state.totalLessons}`}
-          sub={`${state.quizzesPassed} quizzes passed`}
-        />
-        <SummaryItem
-          href="/career"
-          label="Career readiness"
-          value={`${state.career.readiness}/100`}
-          sub={state.career.tier}
-        />
-      </section>
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1.4fr)_minmax(16rem,0.8fr)] lg:items-start">
+        {/* The one thing to do now. */}
+        <section className="rounded-xl bg-surface px-5 py-6 sm:px-6">
+          <p className="text-sm text-muted">Next step</p>
+          {next ? (
+            <>
+              <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[1.75rem]">{next.title}</h2>
+              <p className="mt-2 text-sm text-muted">Level {next.level}, {next.levelTitle}</p>
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">{next.reason}</p>
+              <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
+                <Link href={`/learn/${next.id}`} className="btn-primary">
+                  {nextInProgress ? "Continue lesson" : "Start lesson"} <ArrowRight size={16} />
+                </Link>
+                {state.dueReviews.length > 0 && (
+                  <Link href="/review" className="link text-sm">
+                    {state.dueReviews.length} review{state.dueReviews.length === 1 ? "" : "s"} due
+                  </Link>
+                )}
+                {readyToClaim > 0 && (
+                  <Link href="/quests" className="link text-sm">
+                    {readyToClaim} reward{readyToClaim === 1 ? "" : "s"} to claim
+                  </Link>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[1.75rem]">All lessons completed</h2>
+              <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted">
+                Every lesson is done. Keep skills sharp with reviews and boss assessments, and finish your capstones.
+              </p>
+              <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
+                <Link href="/review" className="btn-primary">Review due lessons <ArrowRight size={16} /></Link>
+                <Link href="/projects" className="link text-sm">Work on projects</Link>
+              </div>
+            </>
+          )}
+        </section>
+
+        {/* Quiet numbers. Each one links to the page with the full picture. */}
+        <section aria-label="Progress summary" className="grid grid-cols-2 gap-x-6 gap-y-5 lg:grid-cols-1">
+          <SummaryItem
+            href="/profile"
+            label="Total XP"
+            value={state.xp.toLocaleString()}
+            sub={`${state.rank.name}, rank ${state.rank.index} of 10`}
+          />
+          <SummaryItem
+            href="/profile"
+            label="Streak"
+            value={`${state.streak} day${state.streak === 1 ? "" : "s"}`}
+            sub={state.activeToday ? "Active today" : "Not active yet today"}
+          />
+          <SummaryItem
+            href="/learn"
+            label="Lessons"
+            value={`${state.lessonsCompleted} of ${state.totalLessons}`}
+            sub={`${state.quizzesPassed} quizzes passed`}
+          />
+          <SummaryItem
+            href="/career"
+            label="Career readiness"
+            value={`${state.career.readiness}/100`}
+            sub={state.career.tier}
+          />
+        </section>
+      </div>
 
       {/* Everything else stays one click away. */}
-      <details className="group border-t border-line pt-6">
+      <details className="group border-t border-line/80 pt-6">
         <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded-lg text-sm font-medium text-muted transition-colors hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
           <ChevronDown size={16} className="transition-transform group-open:rotate-180" />
           More details

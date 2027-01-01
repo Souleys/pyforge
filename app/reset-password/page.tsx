@@ -11,8 +11,8 @@ function ResetForm() {
   const [error, setError] = useState<string | null>(null);
   return (
     <div className="flex min-h-screen items-center justify-center bg-bg px-4 text-fg">
-      <div className="card w-full max-w-md p-6">
-        <h1 className="text-xl font-bold">Choose a new password</h1>
+      <div className="w-full max-w-[24rem] rounded-xl border border-line/80 bg-surface p-6">
+        <h1 className="text-xl font-semibold tracking-tight">Choose a new password</h1>
         <form
           className="mt-4 space-y-3"
           onSubmit={async (e) => {

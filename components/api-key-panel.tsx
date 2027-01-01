@@ -195,10 +195,10 @@ export default function ApiKeyPanel() {
   const detectedFromInput = keyInput.trim() ? detectProvider(keyInput.trim()) : null;
 
   return (
-    <section className="card p-5">
+    <section>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="flex items-center gap-2 font-bold">
+          <h2 className="flex items-center gap-2 section-title">
             <KeyRound size={16} className="text-accent" /> AI provider key
           </h2>
           <p className="mt-1 max-w-2xl text-xs text-muted">

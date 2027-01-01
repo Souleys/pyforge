@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Briefcase, FileCheck2, Mic, Play, Award, TrendingUp, ArrowRight, CheckCircle2, AlertTriangle } from "lucide-react";
 import { useApp } from "@/components/app-context";
-import { PageLoader, Pill, ProgressBar, RichText, timeAgo } from "@/components/ui";
+import { PageLoader, Pill, ProgressBar, RichText, timeAgo, PageHeader } from "@/components/ui";
 import { INTERVIEW_ROLES } from "@/lib/curriculum/interviews";
 
 export default function CareerPage() {
@@ -62,45 +62,42 @@ export default function CareerPage() {
   const level12 = state?.catalog.lessons.filter((l) => l.level === 12) ?? [];
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Career preparation</h1>
-        <p className="mt-1 max-w-3xl text-sm text-muted">
-          This page measures demonstrated evidence — what you have solved, built, tested, and explained — not how many lessons you clicked. Use it to find gaps, practise interviews, and decide which roles fit you now.
-        </p>
-      </div>
+    <div className="page">
+      <PageHeader title="Career preparation">
+        This page measures demonstrated evidence — what you have solved, built, tested, and explained — not how many lessons you clicked. Use it to find gaps, practise interviews, and decide which roles fit you now.
+      </PageHeader>
 
       {/* Readiness overview */}
-      <section className="card p-5 sm:p-6">
-        <div className="grid gap-5 lg:grid-cols-[220px_1fr]">
-          <div className="flex flex-col items-center justify-center rounded-2xl border border-line bg-surface2/50 p-5 text-center">
-            <div className="text-xs font-semibold uppercase tracking-wide text-muted">Readiness score</div>
-            <div className="mt-1 text-5xl font-extrabold">{career.readiness}<span className="text-xl font-medium text-muted">/100</span></div>
+      <section>
+        <div className="grid gap-6 lg:grid-cols-[200px_1fr]">
+          <div>
+            <div className="text-xs text-muted">Readiness score</div>
+            <div className="mt-1 text-4xl font-semibold tracking-tight">{career.readiness}<span className="text-lg font-medium text-muted">/100</span></div>
             <Pill tone={career.readiness >= 60 ? "success" : career.readiness >= 35 ? "gold" : "muted"} className="mt-2">{career.tier}</Pill>
             <div className="mt-3 w-full">
-              <ProgressBar value={career.readiness} tone={career.readiness >= 60 ? "success" : "accent"} />
+              <ProgressBar value={career.readiness} className="h-1.5" tone={career.readiness >= 60 ? "success" : "accent"} />
             </div>
             <p className="mt-2 text-[11px] text-muted">Weighted from 7 evidence components below.</p>
           </div>
           <div>
             <RichText text={career.summary} className="text-sm text-fg/90" />
-            <div className="mt-3 rounded-xl border border-gold/30 bg-gold/5 p-3 text-xs text-muted">
+            <div className="mt-3 text-xs text-muted">
               <strong className="text-fg">Honesty rule:</strong> finishing lessons never makes you &ldquo;job-ready&rdquo; on this platform. The final rank and high readiness require projects with evaluations, boss assessments, clean independent solves, and mock interviews.
             </div>
-            <div className="mt-4 grid gap-2 sm:grid-cols-3">
-              <div className="rounded-xl border border-line bg-surface2/40 p-3">
+            <div className="mt-4 grid gap-4 sm:grid-cols-3">
+              <div>
                 <div className="text-[11px] text-muted">Interview readiness</div>
-                <div className="text-lg font-bold">{career.interviewReadiness}%</div>
+                <div className="text-lg font-semibold">{career.interviewReadiness}%</div>
                 <div className="text-[11px] text-muted">{career.interviewsCompleted} completed · best {career.bestInterviewScore}</div>
               </div>
-              <div className="rounded-xl border border-line bg-surface2/40 p-3">
+              <div>
                 <div className="text-[11px] text-muted">Clean independent solves</div>
-                <div className="text-lg font-bold">{career.evidenceCount.independentSolved}</div>
+                <div className="text-lg font-semibold">{career.evidenceCount.independentSolved}</div>
                 <div className="text-[11px] text-muted">target 20 · without solutions, ≤1 hint</div>
               </div>
-              <div className="rounded-xl border border-line bg-surface2/40 p-3">
+              <div>
                 <div className="text-[11px] text-muted">Capstones completed</div>
-                <div className="text-lg font-bold">{career.evidenceCount.capstonesCompleted}</div>
+                <div className="text-lg font-semibold">{career.evidenceCount.capstonesCompleted}</div>
                 <div className="text-[11px] text-muted">{career.evidenceCount.projectsCompleted} projects total · {career.evidenceCount.bossesPassed} bosses</div>
               </div>
             </div>
@@ -109,11 +106,11 @@ export default function CareerPage() {
       </section>
 
       {/* Components */}
-      <section className="card p-5">
-        <h2 className="font-bold">How the score is built (total 100)</h2>
-        <div className="mt-3 space-y-3">
+      <section>
+        <h2 className="section-title">How the score is built (total 100)</h2>
+        <div className="mt-3 divide-y divide-line/80">
           {career.components.map((c) => (
-            <div key={c.key} className="rounded-xl border border-line bg-surface2/40 p-3">
+            <div key={c.key} className="py-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span className="font-medium">{c.label}</span>
                 <span className="text-xs text-muted">{c.score}/{c.max} points</span>
@@ -126,8 +123,8 @@ export default function CareerPage() {
       </section>
 
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="card p-5">
-          <h2 className="flex items-center gap-2 font-bold"><CheckCircle2 size={16} className="text-success" /> Strengths</h2>
+        <section>
+          <h2 className="flex items-center gap-2 section-title"><CheckCircle2 size={16} className="text-success" /> Strengths</h2>
           {career.strengths.length === 0 ? (
             <p className="mt-2 text-sm text-muted">No component is at 80% yet. Complete lessons with mastery and solve exercises independently to build your first strength.</p>
           ) : (
@@ -136,8 +133,8 @@ export default function CareerPage() {
             </ul>
           )}
         </section>
-        <section className="card p-5">
-          <h2 className="flex items-center gap-2 font-bold"><AlertTriangle size={16} className="text-gold" /> Weaknesses &amp; gaps</h2>
+        <section>
+          <h2 className="flex items-center gap-2 section-title"><AlertTriangle size={16} className="text-gold" /> Weaknesses &amp; gaps</h2>
           {career.weaknesses.length === 0 ? (
             <p className="mt-2 text-sm text-muted">No weak component detected — keep evidence fresh with reviews and another mock interview.</p>
           ) : (
@@ -149,12 +146,12 @@ export default function CareerPage() {
       </div>
 
       {/* Job titles */}
-      <section className="card p-5">
-        <h2 className="flex items-center gap-2 font-bold"><Briefcase size={16} className="text-accent" /> Recommended job titles</h2>
+      <section>
+        <h2 className="flex items-center gap-2 section-title"><Briefcase size={16} className="text-accent" /> Recommended job titles</h2>
         <p className="mt-1 text-xs text-muted">Fit is estimated from your actual evidence for each role&apos;s requirements. Treat it as guidance on what to strengthen next, not a guarantee.</p>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        <div className="mt-3 grid gap-5 sm:grid-cols-2">
           {career.jobTitles.map((j) => (
-            <div key={j.title} className="rounded-xl border border-line bg-surface2/40 p-3">
+            <div key={j.title}>
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold">{j.title}</span>
                 <span className="text-sm font-bold text-accent">{j.fit}%</span>
@@ -168,8 +165,8 @@ export default function CareerPage() {
 
       {/* Skills + portfolio improvements */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="card p-5">
-          <h2 className="flex items-center gap-2 font-bold"><TrendingUp size={16} className="text-accent" /> Demonstrated Python skills</h2>
+        <section>
+          <h2 className="flex items-center gap-2 section-title"><TrendingUp size={16} className="text-accent" /> Demonstrated Python skills</h2>
           <div className="mt-3 space-y-2.5">
             {career.demonstratedSkills.map((s) => (
               <div key={s.skill}>
@@ -183,8 +180,8 @@ export default function CareerPage() {
             ))}
           </div>
         </section>
-        <section className="card p-5">
-          <h2 className="font-bold">Portfolio improvements</h2>
+        <section>
+          <h2 className="section-title">Portfolio improvements</h2>
           <ul className="mt-2 space-y-2 text-sm text-muted">
             {career.portfolioImprovements.map((p, i) => (
               <li key={i} className="flex gap-2"><span className="text-accent">→</span><span>{p}</span></li>
@@ -198,12 +195,12 @@ export default function CareerPage() {
       </div>
 
       {/* Mock interviews */}
-      <section className="card p-5">
-        <h2 className="flex items-center gap-2 font-bold"><Mic size={16} className="text-accent2" /> Mock technical interviews</h2>
+      <section>
+        <h2 className="flex items-center gap-2 section-title"><Mic size={16} className="text-accent2" /> Mock technical interviews</h2>
         <p className="mt-1 max-w-3xl text-sm text-muted">
           Each interview has 6 questions: Python knowledge, reading code aloud, debugging, presenting a project, and a behavioural question. You answer in writing, then get a score, specific feedback, and model answers.
         </p>
-        <div className="mt-3 rounded-xl border border-line bg-surface2/50 p-3 text-xs text-muted">
+        <div className="mt-3 text-xs text-muted">
           <strong className="text-fg">Interview mode:</strong>{" "}
           {aiConfigured === null ? "checking…" : aiConfigured ? "AI interviewer — an AI model scores each answer against the key points." : "Guided mode — no AI key is configured, so answers are scored by a transparent deterministic rubric (key-point coverage, depth, structure) with model answers. Add your own key in Profile → AI provider key to enable the AI interviewer."}
         </div>
@@ -240,8 +237,8 @@ export default function CareerPage() {
       </section>
 
       {/* Report */}
-      <section className="card p-5">
-        <h2 className="flex items-center gap-2 font-bold"><FileCheck2 size={16} className="text-accent" /> Career-readiness report</h2>
+      <section>
+        <h2 className="flex items-center gap-2 section-title"><FileCheck2 size={16} className="text-accent" /> Career-readiness report</h2>
         <p className="mt-1 max-w-3xl text-sm text-muted">
           Generate a snapshot report you can keep and refer back to. It lists demonstrated skills, completed projects, strengths, weaknesses, interview readiness, job titles, and portfolio actions — generated from the same evidence above.
         </p>
@@ -252,7 +249,7 @@ export default function CareerPage() {
           {state.hasReport && <span className="text-xs text-muted">Last generated: {timeAgo(state.lastReportAt)}</span>}
         </div>
         {state.hasReport && (
-          <div className="mt-4 rounded-xl border border-line bg-surface2/40 p-4">
+          <div className="mt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="text-sm font-semibold">Latest report summary</div>
               <Pill tone={career.readiness >= 60 ? "success" : "gold"}>{career.readiness}/100 · {career.tier}</Pill>
@@ -279,12 +276,12 @@ export default function CareerPage() {
       </section>
 
       {/* Level 12 lessons */}
-      <section className="card p-5">
-        <h2 className="font-bold">Level 12 · Career preparation lessons</h2>
+      <section>
+        <h2 className="section-title">Level 12 · Career preparation lessons</h2>
         <p className="mt-1 text-sm text-muted">Learn how to read job descriptions, build your GitHub profile and portfolio, write a technical resume, and handle interviews.</p>
-        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+        <div className="mt-3 divide-y divide-line/80">
           {level12.map((l) => (
-            <Link key={l.id} href={`/learn/${l.id}`} className="flex items-center justify-between gap-2 rounded-xl border border-line bg-surface2/40 p-3 text-sm transition hover:border-accent/50">
+            <Link key={l.id} href={`/learn/${l.id}`} className="flex items-center justify-between gap-2 py-3 text-sm transition hover:text-accent">
               <div>
                 <div className="font-medium">{l.title}</div>
                 <div className="text-xs text-muted">+{l.xp} XP · {l.minutes} min</div>

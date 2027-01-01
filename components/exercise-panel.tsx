@@ -217,8 +217,8 @@ export default function ExercisePanel({ storageKey, exercise, title, submit, tut
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-line bg-surface2/50 p-4">
-        {title && <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-accent">{title}</div>}
+      <div>
+        {title && <div className="mb-1 text-sm font-semibold">{title}</div>}
         <RichText text={exercise.prompt} className="text-sm text-fg" />
         {exercise.requirements.length > 0 && (
           <ul className="mt-3 space-y-1 text-sm text-muted">
@@ -238,7 +238,7 @@ export default function ExercisePanel({ storageKey, exercise, title, submit, tut
       </div>
 
       {exercise.sampleOutput && (
-        <div className="rounded-xl border border-line bg-surface2/40 p-3 text-xs text-muted">
+        <div className="text-xs text-muted">
           <span className="font-semibold text-fg">Example output:</span>
           <pre className="mt-1 whitespace-pre-wrap font-mono text-xs text-fg">{exercise.sampleOutput}</pre>
         </div>
