@@ -1,12 +1,27 @@
 "use client";
 
 import { useEffect, useSyncExternalStore } from "react";
-import { Loader2, Square, Volume2 } from "lucide-react";
+import { Loader2, Pause, Play, Square, Volume2 } from "lucide-react";
 import { useApp } from "./app-context";
 import { clampSpeechRate, resolveVoice, speechSupported } from "@/lib/speech";
 import { parseGeminiVoice } from "@/lib/providers";
 import { prefetchTargets, sentenceSpeechItems, speechCacheKey } from "@/lib/speech-queue";
 import type { RaSentence } from "@/lib/readalong";
+import {
+  KOKORO_MODEL_DOWNLOAD_MB,
+  kokoroSupported,
+  readKokoroSettings,
+  writeKokoroSettings,
+} from "@/lib/kokoro";
+import { useKokoroSettings } from "./kokoro-settings";
+import {
+  cancelAllKokoroGeneration,
+  generateKokoroSpeech,
+  getKokoroReady,
+  loadKokoro,
+  onKokoroProgress,
+  type KokoroProgress,
+} from "@/lib/kokoro-client";
 
 // ------------------------------------------------------------------ Voices
 
@@ -194,10 +209,10 @@ function showSentence(owner: string, script: RaSentence[], ordinals: number[], i
 
 // ------------------------------------------------------------------ Speaking
 
-export type SpeakOptions = { voiceURI?: string; rate?: number; startSentence?: number };
+export type SpeakOptions = { voiceURI?: string; rate?: number; startSentence?: number; keepSession?: boolean };
 export type PlayResult = { notice?: string };
 
-type SpeechPhase = "preparing" | "speaking";
+type SpeechPhase = "preparing" | "speaking" | "paused" | "downloading";
 
 let speakingId: string | null = null;
 let speechPhase: SpeechPhase = "speaking";
@@ -253,6 +268,67 @@ function getSpeakingServerSnapshot(): string | null {
 
 const SPEECH_SERVER_SNAPSHOT: { id: string | null; phase: SpeechPhase } = { id: null, phase: "speaking" };
 
+type KokoroLoadState = { loading: boolean; percent: number; file: string; firstDownload: boolean };
+const KOKORO_LOAD_IDLE: KokoroLoadState = { loading: false, percent: 0, file: "", firstDownload: false };
+let kokoroLoadState: KokoroLoadState = KOKORO_LOAD_IDLE;
+const kokoroLoadListeners = new Set<() => void>();
+let kokoroProgressBound = false;
+let kokoroAudioUnlocked = false;
+
+function emitKokoroLoad(next: KokoroLoadState) {
+  kokoroLoadState = next;
+  for (const listener of kokoroLoadListeners) listener();
+}
+
+function bindKokoroProgress() {
+  if (kokoroProgressBound || typeof window === "undefined") return;
+  kokoroProgressBound = true;
+  onKokoroProgress((progress: KokoroProgress) => {
+    const firstDownload = !getKokoroReady() && !readKokoroSettings().downloadNoticeSeen;
+    emitKokoroLoad({
+      loading: true,
+      percent: Math.max(0, Math.min(100, Math.round(progress.percent || 0))),
+      file: progress.file,
+      firstDownload,
+    });
+  });
+}
+
+function subscribeKokoroLoad(listener: () => void) {
+  kokoroLoadListeners.add(listener);
+  bindKokoroProgress();
+  return () => {
+    kokoroLoadListeners.delete(listener);
+  };
+}
+
+function getKokoroLoadSnapshot(): KokoroLoadState {
+  return kokoroLoadState;
+}
+
+function getKokoroLoadServerSnapshot(): KokoroLoadState {
+  return KOKORO_LOAD_IDLE;
+}
+
+/** Unlock audio playback from the Listen click so later async play() calls are allowed. */
+function unlockKokoroAudio() {
+  if (kokoroAudioUnlocked || typeof window === "undefined") return;
+  try {
+    const Ctx = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (Ctx) {
+      const ctx = new Ctx();
+      void ctx.resume().finally(() => {
+        void ctx.close();
+      });
+    }
+    const silent = new Audio("data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=");
+    void silent.play().catch(() => {});
+    kokoroAudioUnlocked = true;
+  } catch {
+    kokoroAudioUnlocked = true;
+  }
+}
+
 /** The id of the button that is speaking now, or null. */
 export function getSpeakingId(): string | null {
   return speakingId;
@@ -267,12 +343,45 @@ function abortGeminiSession() {
   geminiSessionControllers = new Set<AbortController>();
 }
 
+/** Pause the current clip or browser utterance. */
+export function pauseSpeaking(): void {
+  if (!speakingId || speechPhase === "paused") return;
+  try {
+    sentenceAudioElement?.pause();
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.pause();
+  } catch {
+    // ignore
+  }
+  emitSpeech(speakingId, "paused");
+}
+
+/** Resume after pauseSpeaking(). */
+export function resumeSpeaking(): void {
+  if (!speakingId || speechPhase !== "paused") return;
+  try {
+    void sentenceAudioElement?.play();
+  } catch {
+    // ignore
+  }
+  try {
+    if (typeof window !== "undefined" && window.speechSynthesis) window.speechSynthesis.resume();
+  } catch {
+    // ignore
+  }
+  emitSpeech(speakingId, "speaking");
+}
+
 /** Stop any speech or audio at once and reset the button labels. */
 export function stopSpeaking(): void {
   speechSession += 1;
   chunkToken += 1;
   clearTimingTimers();
   abortGeminiSession();
+  cancelAllKokoroGeneration();
 
   activeUtterance = null;
   if (stopCurrentSentenceAudio) {
@@ -369,22 +478,22 @@ export function speakAloud(id: string, script: RaSentence[], options: SpeakOptio
   const startSentence = Math.max(0, Math.floor(options.startSentence ?? 0));
   const chunks = buildSpeechChunks(script, 180, startSentence);
   if (chunks.length === 0) return;
-  stopSpeaking();
+  if (!options.keepSession) stopSpeaking();
   const synth = window.speechSynthesis;
   const voices = browserVoices();
   const lang = (typeof navigator !== "undefined" && navigator.language) || "en-US";
   const voice = resolveVoice(voices, options.voiceURI, lang);
   const rate = clampSpeechRate(options.rate);
-  const session = ++speechSession;
+  const session = options.keepSession ? speechSession : ++speechSession;
   const ordinals = sentenceOrdinals(script);
-  emitSpeech(id);
+  if (!options.keepSession) emitSpeech(id);
 
   const speakAt = (index: number) => {
     if (session !== speechSession) return;
     if (index >= chunks.length) {
       activeUtterance = null;
       clearTimingTimers();
-      if (session === speechSession) emitSpeech(null);
+      if (session === speechSession && !options.keepSession) emitSpeech(null);
       return;
     }
     const chunk = chunks[index];
@@ -441,8 +550,10 @@ export function speakAloud(id: string, script: RaSentence[], options: SpeakOptio
       if (error === "interrupted" || error === "canceled") return;
       clearTimingTimers();
       if (session === speechSession) {
-        speechSession += 1;
         activeUtterance = null;
+        // A temporary device-voice fallback must not cancel the Kokoro session.
+        if (options.keepSession) return;
+        speechSession += 1;
         emitSpeech(null);
       }
     };
@@ -453,7 +564,7 @@ export function speakAloud(id: string, script: RaSentence[], options: SpeakOptio
       clearTimingTimers();
       if (session === speechSession) {
         activeUtterance = null;
-        emitSpeech(null);
+        if (!options.keepSession) emitSpeech(null);
       }
     }
   };
@@ -573,7 +684,125 @@ function errorReason(err: unknown): string {
   return (err instanceof Error && err.message ? err.message.slice(0, 180) : "request failed").replace(/[.\s]+$/, "");
 }
 
+async function playKokoroAloud(id: string, script: RaSentence[], options: SpeakOptions = {}): Promise<PlayResult> {
+  const items = sentenceSpeechItems(script);
+  if (items.length === 0) return {};
+  stopSpeaking();
+  const settings = readKokoroSettings();
+  const rate = clampSpeechRate(options.rate ?? settings.rate);
+  const session = ++speechSession;
+  const ordinals = sentenceOrdinals(script);
+  const alreadyReady = Boolean(getKokoroReady());
+  emitSpeech(id, alreadyReady ? "preparing" : "downloading");
+  bindKokoroProgress();
+  if (!alreadyReady) {
+    emitKokoroLoad({
+      loading: true,
+      percent: 0,
+      file: "",
+      firstDownload: !settings.downloadNoticeSeen,
+    });
+  }
+
+  // While the model downloads, keep reading with the device voice so the lesson is not silent.
+  let fallbackStarted = false;
+  if (!alreadyReady && speechSupported()) {
+    fallbackStarted = true;
+    speakAloud(id, script, { ...options, rate, keepSession: true });
+    emitSpeech(id, "downloading");
+  }
+
+  try {
+    await loadKokoro();
+    writeKokoroSettings({ downloadNoticeSeen: true });
+    emitKokoroLoad(KOKORO_LOAD_IDLE);
+  } catch (err) {
+    emitKokoroLoad(KOKORO_LOAD_IDLE);
+    if (session !== speechSession) return {};
+    if (fallbackStarted) {
+      return { notice: "Kokoro could not load on this device. Continuing with the device voice." };
+    }
+    if (speechSupported()) {
+      speakAloud(id, script, { ...options, rate });
+      return { notice: "Kokoro could not load on this device. Using the device voice instead." };
+    }
+    const reason = errorReason(err);
+    return { notice: `Kokoro voice unavailable: ${reason}.` };
+  }
+
+  if (session !== speechSession) return {};
+  if (fallbackStarted) {
+    // Stop the temporary device voice without cancelling this Kokoro session.
+    chunkToken += 1;
+    clearTimingTimers();
+    activeUtterance = null;
+    try {
+      window.speechSynthesis.cancel();
+    } catch {
+      // ignore
+    }
+  }
+
+  emitSpeech(id, "preparing");
+  const cache = new Map<number, ArrayBuffer>();
+  const pending = new Map<number, Promise<ArrayBuffer>>();
+  const ensure = (index: number): Promise<ArrayBuffer> => {
+    const cached = cache.get(index);
+    if (cached) return Promise.resolve(cached);
+    const existing = pending.get(index);
+    if (existing) return existing;
+    const promise = generateKokoroSpeech(items[index].text, { voice: settings.voice, speed: rate }).then((result) => {
+      cache.set(index, result.wav);
+      pending.delete(index);
+      return result.wav;
+    });
+    pending.set(index, promise);
+    return promise;
+  };
+
+  try {
+    for (let i = 0; i < items.length; i++) {
+      if (session !== speechSession) return {};
+      const wav = await ensure(i);
+      if (session !== speechSession) return {};
+      for (const target of prefetchTargets(i, items.length, 1)) {
+        void ensure(target).catch(() => {});
+      }
+      showSentence(id, script, ordinals, items[i].sentenceIndex);
+      const blob = new Blob([wav], { type: "audio/wav" });
+      const url = URL.createObjectURL(blob);
+      try {
+        if (i === 0) await playSentenceAudio(url, 1, session, () => emitSpeech(id, "speaking"));
+        else await playSentenceAudio(url, 1, session);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+    if (session === speechSession) emitSpeech(null);
+    return alreadyReady || !fallbackStarted
+      ? {}
+      : { notice: "Kokoro voice is ready. Playing with the natural voice." };
+  } catch (err) {
+    if (session !== speechSession) return {};
+    const reason = errorReason(err);
+    stopSpeaking();
+    if (speechSupported()) {
+      speakAloud(id, script, { ...options, rate });
+      return { notice: `Kokoro voice stopped (${reason}). Continuing with the device voice.` };
+    }
+    return { notice: `Kokoro voice stopped (${reason}).` };
+  }
+}
+
 export async function playAloud(id: string, script: RaSentence[], options: SpeakOptions = {}): Promise<PlayResult> {
+  const settings = typeof window !== "undefined" ? readKokoroSettings() : null;
+  if (settings?.useDeviceVoice) {
+    speakAloud(id, script, { ...options, rate: options.rate ?? settings.rate });
+    return {};
+  }
+  if (kokoroSupported()) {
+    return playKokoroAloud(id, script, { ...options, rate: options.rate ?? settings?.rate });
+  }
   const geminiId = parseGeminiVoice(options.voiceURI);
   if (!geminiId) {
     speakAloud(id, script, options);
@@ -661,18 +890,19 @@ export function useSpeechPlayback(): { id: string | null; phase: SpeechPhase } {
  * Short note shown when the browser has no voices and no Gemini voice is chosen.
  * Returns null while voices are loading or available.
  */
+export function useKokoroLoadState(): KokoroLoadState {
+  return useSyncExternalStore(subscribeKokoroLoad, getKokoroLoadSnapshot, getKokoroLoadServerSnapshot);
+}
+
 export function ReadAloudNote({ className = "" }: { className?: string }) {
-  const { state } = useApp();
   const { status } = useVoices();
+  if (kokoroSupported()) return null;
   if (status !== "unavailable") return null;
-  // With a Google Gemini voice selected, speech can still work with a Google key.
-  if (parseGeminiVoice(state?.prefs.readAloudVoice) !== null) return null;
   return <span className={`text-xs text-muted ${className}`}>Reading out loud is not available in this browser.</span>;
 }
 
 /**
- * Listen / Stop button for a block of text. Hidden when the browser has no
- * voices and no Gemini voice is selected (use ReadAloudNote for the explanation).
+ * Listen / pause / stop controls for a block of text.
  */
 export default function ReadAloudButton({
   id,
@@ -688,53 +918,85 @@ export default function ReadAloudButton({
   const { state, toast } = useApp();
   const { status } = useVoices();
   const { id: activeId, phase } = useSpeechPlayback();
+  const load = useKokoroLoadState();
+  const kokoroSettings = useKokoroSettings();
   const speaking = activeId === id;
-  const preparing = speaking && phase === "preparing";
+  const preparing = speaking && (phase === "preparing" || phase === "downloading");
+  const paused = speaking && phase === "paused";
+  const canKokoro = kokoroSupported() && !kokoroSettings.useDeviceVoice;
   const geminiSelected = parseGeminiVoice(state?.prefs.readAloudVoice) !== null;
+  const ready = canKokoro || status === "ready" || geminiSelected;
 
-  // Leaving the screen (tab switch, grading, page change) stops its speech and clears its highlight.
   useEffect(() => {
     return () => {
       if (getSpeakingId() === id) stopSpeaking();
     };
   }, [id]);
 
-  if (status === "unavailable" && !geminiSelected) return null;
-  const ready = status === "ready" || geminiSelected;
+  if (!ready && status === "unavailable") return null;
 
-  const toggle = () => {
+  const start = () => {
     if (!ready) return;
-    if (speaking) {
-      stopSpeaking();
-      return;
-    }
+    unlockKokoroAudio();
     void playAloud(id, script, {
       voiceURI: state?.prefs.readAloudVoice,
-      rate: state?.prefs.readAloudRate,
+      rate: kokoroSettings.rate || state?.prefs.readAloudRate,
     }).then((result) => {
       if (result.notice) toast(result.notice, "info");
     });
   };
 
   return (
-    <button
-      type="button"
-      onClick={toggle}
-      disabled={!ready}
-      aria-pressed={speaking}
-      aria-busy={preparing || undefined}
-      title={preparing ? "Stop preparing the voice" : speaking ? "Stop reading out loud" : "Read out loud"}
-      className={`btn-soft w-28 shrink-0 whitespace-nowrap text-xs ${className}`}
-    >
-      {preparing ? (
-        <Loader2 size={13} className="animate-spin" aria-hidden />
-      ) : speaking ? (
-        <Square size={13} aria-hidden />
-      ) : (
-        <Volume2 size={14} aria-hidden />
+    <div className={`flex flex-col items-end gap-1 ${className}`}>
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+        {!speaking ? (
+          <button
+            type="button"
+            onClick={start}
+            disabled={!ready}
+            aria-pressed={false}
+            title="Read out loud"
+            className="btn-soft min-h-11 min-w-11 shrink-0 whitespace-nowrap px-3 text-xs"
+          >
+            <Volume2 size={16} aria-hidden />
+            <span>Listen</span>
+            <span className="sr-only"> to {what}</span>
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => (paused ? resumeSpeaking() : pauseSpeaking())}
+              disabled={preparing && phase === "preparing"}
+              aria-pressed={paused}
+              title={paused ? "Resume reading" : "Pause reading"}
+              className="btn-soft min-h-11 min-w-11 shrink-0 whitespace-nowrap px-3 text-xs"
+            >
+              {preparing ? <Loader2 size={16} className="animate-spin" aria-hidden /> : paused ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}
+              <span>{preparing ? (phase === "downloading" ? "Loading…" : "Preparing…") : paused ? "Resume" : "Pause"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => stopSpeaking()}
+              title="Stop reading out loud"
+              className="btn-soft min-h-11 min-w-11 shrink-0 whitespace-nowrap px-3 text-xs"
+            >
+              <Square size={16} aria-hidden />
+              <span>Stop</span>
+              <span className="sr-only"> reading {what}</span>
+            </button>
+          </>
+        )}
+      </div>
+      {speaking && phase === "downloading" && (
+        <p className="max-w-[16rem] text-right text-[11px] leading-snug text-muted" role="status">
+          {load.firstDownload
+            ? `Downloading the Kokoro voice (about ${KOKORO_MODEL_DOWNLOAD_MB} MB). `
+            : "Loading the Kokoro voice. "}
+          {load.percent > 0 ? `${load.percent}%` : "Starting…"}
+          {speechSupported() ? " Using the device voice until it is ready." : ""}
+        </p>
       )}
-      <span>{preparing ? "Preparing…" : speaking ? "Stop" : "Listen"}</span>
-      <span className="sr-only">{preparing ? ` preparing ${what}` : speaking ? ` reading ${what}` : ` to ${what}`}</span>
-    </button>
+    </div>
   );
 }

@@ -88,7 +88,7 @@ Set these in `.env.local` (see `.env.example`):
 - `GEMINI_TTS_MODEL` — default `gemini-2.5-flash-preview-tts` (optional natural read-aloud voice, used only when a Google voice is chosen and a Google key works)
 - `KEY_ENCRYPTION_KEY` — optional secret that encrypts saved user API keys in the database (for example from `openssl rand -base64 32`). If it is empty, the app generates `data/.pyforge-key-secret` (inside `DATA_DIR`). Keep this secret and back it up with the database: keys encrypted with a different secret cannot be read, and users must save their key again.
 
-Users can also save their own AI provider key in Profile (OpenAI compatible or Google AI Studio / Gemini). The key card has a **Test key** button and the read-aloud voice picker can use the Gemini natural voices; with no working Google key, read-aloud falls back to the free browser voice.
+Users can also save their own AI provider key in Profile (OpenAI compatible or Google AI Studio / Gemini). The key card has a **Test key** button. Read-aloud uses the open-source Kokoro-82M voice in the browser (about 92 MB on first Listen, then cached). The device voice is only a fallback while that model downloads or on browsers that cannot run it.
 
 No database server, auth provider or payment service is needed. For hosted deployments, set
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` to store data in Supabase Postgres (apply

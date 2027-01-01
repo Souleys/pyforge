@@ -6,17 +6,14 @@ import { useApp } from "@/components/app-context";
 import ThemePicker from "@/components/theme-picker";
 import ApiKeyPanel from "@/components/api-key-panel";
 import ChangePasswordPanel from "@/components/change-password-panel";
-import { useVoices } from "@/components/read-aloud";
+import KokoroSettings from "@/components/kokoro-settings";
 import { PageLoader, Pill, ProgressBar, AchIcon, fmtMinutes, timeAgo, PageHeader } from "@/components/ui";
-import { SPEECH_RATES, pickBestVoice } from "@/lib/speech";
-import { GEMINI_VOICES, geminiVoiceDisplayName, geminiVoiceValue, parseGeminiVoice } from "@/lib/providers";
 import type { PreferencesView } from "@/lib/types";
 
 export default function ProfilePage() {
   const { state, post, toast, setTheme, logout } = useApp();
   const [form, setForm] = useState<PreferencesView | null>(null);
   const [saving, setSaving] = useState(false);
-  const { status: voiceStatus, voices } = useVoices();
 
   // Fill the form once when the account data arrives. Later updates (for example
   // a theme change applied at once) must not overwrite edits that are not saved yet.
@@ -33,15 +30,6 @@ export default function ProfilePage() {
   }, [state?.prefs.theme]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!state || !form) return <PageLoader />;
-
-  const browserLang = typeof navigator !== "undefined" ? navigator.language : "en-US";
-  const autoVoice = pickBestVoice(voices, browserLang);
-  const chosenGeminiVoice = parseGeminiVoice(form.readAloudVoice);
-  const savedVoiceMissing =
-    Boolean(form.readAloudVoice) &&
-    !chosenGeminiVoice &&
-    !GEMINI_VOICES.some((v) => geminiVoiceValue(v.id) === form.readAloudVoice) &&
-    !voices.some((v) => v.voiceURI === form.readAloudVoice);
 
   const save = async () => {
     if (saving) return;
@@ -139,7 +127,7 @@ export default function ProfilePage() {
       {/* Preferences */}
       <section>
         <h2 className="section-title">Learning preferences</h2>
-        <p className="mt-1 text-xs text-muted">Saved to your account. They change daily quest targets, tutor style hints, the interface theme, and the read-aloud voice and speed.</p>
+        <p className="mt-1 text-xs text-muted">Saved to your account. They change daily quest targets, tutor style hints, and the interface theme. Read-aloud voice and speed stay on this device.</p>
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label className="label" htmlFor="goal">Daily learning goal (minutes)</label>
@@ -189,53 +177,12 @@ export default function ProfilePage() {
               }}
             />
           </div>
-          <div>
-            <label className="label" htmlFor="read-aloud-voice">Read-aloud voice</label>
-            <select
-              id="read-aloud-voice"
-              className="input"
-              value={form.readAloudVoice}
-              onChange={(e) => setForm({ ...form, readAloudVoice: e.target.value })}
-            >
-              <option value="">Auto — {autoVoice ? `${autoVoice.name} (${autoVoice.lang})` : "best browser voice"}</option>
-              <optgroup label="Google Gemini voice (natural)">
-                {GEMINI_VOICES.map((v) => (
-                  <option key={v.id} value={geminiVoiceValue(v.id)}>
-                    {v.name} — Google Gemini voice (natural)
-                  </option>
-                ))}
-              </optgroup>
-              {savedVoiceMissing && <option value={form.readAloudVoice}>Saved voice (not on this device)</option>}
-              {voices.map((v) => (
-                <option key={v.voiceURI} value={v.voiceURI}>
-                  {v.name} ({v.lang})
-                </option>
-              ))}
-            </select>
-            {voiceStatus === "unavailable" ? (
-              <p className="mt-1 text-xs text-muted">Browser voices are not available in this browser. Google Gemini voice still works with a saved Google key.</p>
-            ) : chosenGeminiVoice ? (
-              <p className="mt-1 text-xs text-muted">
-                {geminiVoiceDisplayName(form.readAloudVoice)} uses Gemini text to speech (gemini-2.5-flash-preview-tts) with your saved Google AI Studio key. Without a working Google key, the browser voice is used instead.
-              </p>
-            ) : (
-              <p className="mt-1 text-xs text-muted">Voices come from your browser. Auto picks a natural-sounding voice in your language, then a local voice.</p>
-            )}
-          </div>
-          <div>
-            <label className="label" htmlFor="read-aloud-rate">Read-aloud speed</label>
-            <select
-              id="read-aloud-rate"
-              className="input"
-              value={form.readAloudRate}
-              onChange={(e) => setForm({ ...form, readAloudRate: Number(e.target.value) })}
-            >
-              {SPEECH_RATES.map((r) => (
-                <option key={r} value={r}>
-                  {r}×{r === 1 ? " (normal)" : ""}
-                </option>
-              ))}
-            </select>
+        </div>
+        <div className="mt-5">
+          <h3 className="text-sm font-semibold">Read aloud</h3>
+          <p className="mt-1 text-xs text-muted">These choices stay in this browser. Kokoro is the main voice; the device voice is only a fallback.</p>
+          <div className="mt-3">
+            <KokoroSettings />
           </div>
         </div>
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">

@@ -202,9 +202,9 @@ export default function ApiKeyPanel() {
             <KeyRound size={16} className="text-accent" /> AI provider key
           </h2>
           <p className="mt-1 max-w-2xl text-xs text-muted">
-            Use an OpenAI-compatible provider or Google AI Studio (Gemini). The AI tutor, the AI interview scorer and the natural
-            read-aloud voice use this key. Your key is stored on your account and is never shown in full again. Without a key, the
-            app uses the built-in rule-based tutor, the interview rubric and the free browser voice.
+            Use an OpenAI-compatible provider or Google AI Studio (Gemini). The AI tutor and the AI interview scorer use this key.
+            Your key is stored on your account and is never shown in full again. Without a key, the
+            app uses the built-in rule-based tutor and the interview rubric. Read-aloud uses the free Kokoro voice in this browser.
           </p>
           <ol className="mt-2 list-decimal space-y-1 pl-4 text-xs text-muted">
             <li>Open Google AI Studio and create a free API key.</li>
