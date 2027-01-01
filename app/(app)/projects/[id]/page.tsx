@@ -6,19 +6,41 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Check, Lock, ListChecks, Milestone, FlaskConical, Bug, FileText, GitBranch, ClipboardCheck, Save, ExternalLink, Rocket } from "lucide-react";
 import { useApp } from "@/components/app-context";
 import { PageLoader, Pill, ProgressBar, RichText } from "@/components/ui";
-import { PROJECT_MAP, LESSON_MAP, LEVELS } from "@/lib/curriculum";
-import type { ProjectProgressView, StateView } from "@/lib/types";
+import { LEVELS } from "@/lib/curriculum/levels";
+import type { Project } from "@/lib/curriculum/types";
+import type { ProjectProgressView } from "@/lib/types";
+import CodeEditor from "@/components/code-editor";
 
 export default function ProjectPage() {
   const params = useParams<{ id: string }>();
   const projectId = String(params.id ?? "");
-  const project = PROJECT_MAP[projectId];
   const { state, post, toast } = useApp();
+  const [project, setProject] = useState<Project | null>(null);
+  const [autoChecks, setAutoChecks] = useState<{ id: string; title: string }[]>([]);
+  const [files, setFiles] = useState<Record<string, string>>({});
+  const [activeFile, setActiveFile] = useState("main.py");
+  const [checkResults, setCheckResults] = useState<{ id: string; title: string; passed: boolean; message: string }[]>([]);
   const [repo, setRepo] = useState("");
   const [notes, setNotes] = useState("");
   const [checks, setChecks] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch(`/api/content/project/${encodeURIComponent(projectId)}`)
+      .then((r) => r.json())
+      .then((data) => {
+        setProject(data.project ?? null);
+        setAutoChecks(Array.isArray(data.checks) ? data.checks : []);
+      })
+      .catch(() => setProject(null));
+    fetch(`/api/projects/${encodeURIComponent(projectId)}/workspace`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (data?.files) setFiles(data.files);
+      })
+      .catch(() => undefined);
+  }, [projectId]);
 
   const progress: ProjectProgressView | undefined = state?.projects[projectId];
 
@@ -33,7 +55,7 @@ export default function ProjectPage() {
     setChecks(progress.evaluation);
   }, [projectId, progress]);
 
-  if (!state) return <PageLoader />;
+  if (!state || !project) return <PageLoader />;
   if (!project || !progress) {
     return (
       <div className="card p-8 text-center">
@@ -74,7 +96,7 @@ export default function ProjectPage() {
           <div className="mt-4 space-y-2">
             {missing.map((m) => (
               <Link key={m} href={`/learn/${m}`} className="btn-soft mx-auto flex w-full max-w-sm justify-between text-sm">
-                <span>{LESSON_MAP[m]?.title ?? m}</span>
+                <span>{state.catalog.lessons.find((l) => l.id === m)?.title ?? m}</span>
                 <span className="text-xs text-muted">Open lesson</span>
               </Link>
             ))}
@@ -130,6 +152,38 @@ export default function ProjectPage() {
       </header>
 
       {message && <div className="rounded-xl border border-accent/40 bg-accent/10 p-3 text-sm" role="status"><RichText text={message} /></div>}
+
+      <section className="card p-5">
+        <h2 className="font-bold">Project workspace</h2>
+        <p className="mt-1 text-sm text-muted">Write the project here. Automated checks run on the server against your files. Practice running Python still happens in your browser in lessons and the Code Lab.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {Object.keys(files).map((name) => (
+            <button key={name} type="button" onClick={() => setActiveFile(name)} className={activeFile === name ? "btn-primary text-xs" : "btn-soft text-xs"}>{name}</button>
+          ))}
+        </div>
+        <div className="mt-3">
+          <CodeEditor value={files[activeFile] ?? ""} onChange={(value) => setFiles((prev) => ({ ...prev, [activeFile]: value }))} ariaLabel={`Edit ${activeFile}`} />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button type="button" className="btn-soft text-sm" onClick={async () => {
+            await fetch(`/api/projects/${projectId}/workspace`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ files }) });
+            toast("Workspace saved.", "success");
+          }}>Save files</button>
+          <button type="button" className="btn-primary text-sm" onClick={async () => {
+            setBusy("check");
+            const res = await fetch(`/api/projects/${projectId}/workspace`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ files, check: true }) });
+            const data = await res.json().catch(() => ({}));
+            setBusy(null);
+            setCheckResults(Array.isArray(data.results) ? data.results : []);
+            setMessage(data.message ?? (res.ok ? "Checks finished." : data.error));
+          }}>{busy === "check" ? "Checking…" : "Run automated checks"}</button>
+        </div>
+        <ul className="mt-3 space-y-1 text-sm">
+          {(checkResults.length ? checkResults : autoChecks.map((c) => ({ ...c, passed: false, message: "" }))).map((c) => (
+            <li key={c.id} className={c.passed ? "text-success" : "text-muted"}>{c.passed ? "Passed" : "Check"}: {c.title}{c.message ? ` — ${c.message}` : ""}</li>
+          ))}
+        </ul>
+      </section>
 
       <section className="card p-5">
         <h2 className="flex items-center gap-2 font-bold"><FileText size={16} className="text-accent" /> The brief</h2>

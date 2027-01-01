@@ -259,6 +259,28 @@ export default function ProfilePage() {
       {/* Account security */}
       <ChangePasswordPanel />
 
+      <section className="card p-5">
+        <h2 className="font-bold">Account data</h2>
+        <p className="mt-1 text-sm text-muted">Export your progress, publish a portfolio, or delete the account. Streak freezes left: {state.streakFreezes}.</p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <a href="/api/account/export" className="btn-soft text-sm">Export progress</a>
+          <button type="button" className="btn-soft text-sm" onClick={async () => {
+            const slug = window.prompt("Portfolio address", state.portfolioSlug || state.user.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"));
+            if (!slug) return;
+            const r = await post("/api/portfolio", { slug, public: true });
+            toast(r.ok ? `Portfolio published at /p/${slug}` : (r.error ?? "Could not publish."), r.ok ? "success" : "error");
+          }}>Publish portfolio</button>
+          {state.portfolioPublic && state.portfolioSlug && <a className="link text-sm" href={`/p/${state.portfolioSlug}`}>Open public portfolio</a>}
+          <button type="button" className="btn-danger text-sm" onClick={async () => {
+            const password = window.prompt("Enter your password to delete this account");
+            if (!password) return;
+            const res = await fetch("/api/account/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password }) });
+            if (res.ok) window.location.href = "/";
+            else toast("Could not delete the account.", "error");
+          }}>Delete account</button>
+        </div>
+      </section>
+
       {/* Achievements */}
       <section className="card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">

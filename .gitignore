@@ -42,6 +42,7 @@ data/*.db-shm
 *.sql
 *.sql.gz
 !supabase/schema.sql
+!supabase/migrations/*.sql
 backups/
 dumps/
 
