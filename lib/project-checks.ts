@@ -9,17 +9,26 @@ export type ProjectCheck = {
   code: string;
 };
 
+function runMain(stdin: string, expect: string): string {
+  return `
+import io, sys, runpy
+sys.stdin = io.StringIO(${JSON.stringify(stdin)})
+buf = io.StringIO()
+old = sys.stdout
+sys.stdout = buf
+try:
+    runpy.run_path("main.py", run_name="__main__")
+finally:
+    sys.stdout = old
+out = buf.getvalue()
+assert ${JSON.stringify(expect)} in out, "Expected output to include " + ${JSON.stringify(expect)} + ". Got: " + out
+`;
+}
+
 const CHECKS: Record<string, ProjectCheck[]> = {
   "p-calculator": [
-    {
-      id: "add",
-      title: "Adds two numbers",
-      code: `
-import io, sys
-sys.stdin = io.StringIO("2\\n3\\n+\\nq\\n")
-# The workspace main file is executed by the grader before this check.
-`,
-    },
+    { id: "add", title: "Adds two numbers", code: runMain("2\n3\n+\nq\n", "5") },
+    { id: "div0", title: "Refuses division by zero", code: runMain("2\n0\n/\nq\n", "error") },
   ],
 };
 
