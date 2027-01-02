@@ -25,6 +25,15 @@ const nextConfig: NextConfig = {
         source: "/pyodide-worker.js",
         headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
       },
+      {
+        // Cross-origin isolation lets ONNX Runtime use multithreaded WASM.
+        // credentialless keeps Hugging Face, jsDelivr, and other CORS fetches working.
+        source: "/:path*",
+        headers: [
+          { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+          { key: "Cross-Origin-Embedder-Policy", value: "credentialless" },
+        ],
+      },
     ];
   },
 };

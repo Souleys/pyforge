@@ -2,6 +2,9 @@
 import { DEFAULT_KOKORO_SETTINGS, isKokoroVoiceId, normalizeKokoroSettings, tutorRaScript } from "../lib/kokoro";
 import { encodePcm16Wav, inspectKokoroAudio, readWavPcm } from "../lib/kokoro-audio";
 import { stripForSpeech } from "../lib/speech";
+import { kokoroPlaybackChunks } from "../lib/speech-queue";
+import { lessonRaScript } from "../lib/readalong";
+import { LESSON_MAP } from "../lib/curriculum";
 
 const problems: string[] = [];
 function check(ok: boolean, message: string) {
@@ -45,6 +48,12 @@ const wav = encodePcm16Wav(tone, 24000);
 const decoded = readWavPcm(wav);
 check(decoded.format === 1 && decoded.bits === 16 && decoded.sampleRate === 24000, "playback WAV should be 16-bit PCM at 24 kHz");
 check(decoded.samples.length === tone.length, "16-bit WAV should keep every sample");
+
+const lessonChunks = kokoroPlaybackChunks(lessonRaScript(LESSON_MAP["l1-1"]));
+check(lessonChunks.length >= 2, "lesson playback should produce more than one chunk");
+check(lessonChunks[0].text.length < 80, `first chunk should stay short, got ${lessonChunks[0].text.length}`);
+check(lessonChunks.every((chunk) => chunk.text.trim().length > 0), "playback chunks should not be empty");
+check(lessonChunks.length === lessonRaScript(LESSON_MAP["l1-1"]).filter((s) => s.spoken.trim()).length, "playback should stay sentence-sized so the next line can be prepared during playback");
 
 console.log(JSON.stringify({ ok: problems.length === 0, problems, sentences: script.length, spoken }));
 process.exit(problems.length === 0 ? 0 : 1);

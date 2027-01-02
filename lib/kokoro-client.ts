@@ -1,5 +1,6 @@
-// Main-thread client for the Kokoro worker. The worker and model load only
-// after the first Listen press, then stay cached in this browser.
+// Main-thread client for the Kokoro workers. The first worker loads the model
+// after Listen. A second worker starts afterward so the next sentence can be
+// generated while the current sentence plays.
 
 import {
   kokoroSupported,
@@ -21,9 +22,13 @@ export let lastKokoroClip: { device: string; dtype: string; sampleRate: number }
 type Pending = {
   resolve: (wav: ArrayBuffer) => void;
   reject: (err: Error) => void;
+  worker: Worker;
 };
 
-let worker: Worker | null = null;
+type Slot = { worker: Worker; busy: number; ready: boolean };
+
+let primary: Slot | null = null;
+let secondary: Slot | null = null;
 let ready: KokoroReady | null = null;
 let loadPromise: Promise<KokoroReady> | null = null;
 let seq = 1;
@@ -58,9 +63,9 @@ export function getKokoroReady(): KokoroReady | null {
   return ready;
 }
 
-function ensureWorker(): Worker {
-  if (worker) return worker;
-  worker = new Worker(new URL("../workers/kokoro.worker.ts", import.meta.url), { type: "module" });
+function createSlot(reportProgress: boolean): Slot {
+  const worker = new Worker(new URL("../workers/kokoro.worker.ts", import.meta.url), { type: "module" });
+  const slot: Slot = { worker, busy: 0, ready: false };
   worker.onmessage = (event: MessageEvent) => {
     const data = event.data as {
       type?: string;
@@ -77,6 +82,7 @@ function ensureWorker(): Worker {
       percent?: number;
     };
     if (data?.type === "progress") {
+      if (!reportProgress) return;
       emitProgress({
         status: String(data.status ?? "progress"),
         file: String(data.file ?? ""),
@@ -87,11 +93,15 @@ function ensureWorker(): Worker {
       return;
     }
     if (data?.type === "ready") {
-      ready = { device: data.device === "webgpu" ? "webgpu" : "wasm", dtype: String(data.dtype ?? "q8") };
-      emitReady(ready);
+      slot.ready = true;
+      if (reportProgress) {
+        ready = { device: data.device === "webgpu" ? "webgpu" : "wasm", dtype: String(data.dtype ?? "q8") };
+        emitReady(ready);
+      }
       return;
     }
     if (data?.type === "audio" && typeof data.id === "number" && data.wav) {
+      slot.busy = Math.max(0, slot.busy - 1);
       lastKokoroClip = {
         device: data.device === "webgpu" ? "webgpu" : "wasm",
         dtype: String(data.dtype ?? "q8"),
@@ -106,18 +116,20 @@ function ensureWorker(): Worker {
       return;
     }
     if (data?.type === "cancelled" && typeof data.id === "number") {
+      slot.busy = Math.max(0, slot.busy - 1);
       const entry = pending.get(data.id);
       pending.delete(data.id);
       entry?.reject(new Error("cancelled"));
       return;
     }
     if (data?.type === "error") {
+      slot.busy = Math.max(0, slot.busy - 1);
       const err = new Error(data.message || "Kokoro speech failed.");
       if (typeof data.id === "number") {
         const entry = pending.get(data.id);
         pending.delete(data.id);
         entry?.reject(err);
-      } else {
+      } else if (reportProgress) {
         for (const listener of loadErrorListeners) listener(err.message);
       }
     }
@@ -125,13 +137,41 @@ function ensureWorker(): Worker {
   worker.onerror = (event) => {
     const err = new Error(event.message || "The Kokoro worker failed.");
     for (const [id, entry] of pending) {
+      if (entry.worker !== worker) continue;
       pending.delete(id);
       entry.reject(err);
     }
-    loadPromise = null;
-    ready = null;
+    if (reportProgress) {
+      loadPromise = null;
+      ready = null;
+      primary = null;
+    } else {
+      secondary = null;
+    }
   };
-  return worker;
+  return slot;
+}
+
+function startSecondary() {
+  if (secondary || typeof Worker === "undefined") return;
+  try {
+    secondary = createSlot(false);
+    secondary.worker.postMessage({ type: "load" });
+  } catch {
+    secondary = null;
+  }
+}
+
+function ensurePrimary(): Slot {
+  if (primary) return primary;
+  primary = createSlot(true);
+  return primary;
+}
+
+function pickSlot(): Slot {
+  const first = ensurePrimary();
+  if (secondary?.ready && secondary.busy <= first.busy) return secondary;
+  return first;
 }
 
 /** Start the worker and download the model. Safe to call more than once. */
@@ -152,7 +192,9 @@ export function loadKokoro(): Promise<KokoroReady> {
       reject(new Error(message));
     });
     try {
-      ensureWorker().postMessage({ type: "load" });
+      ensurePrimary().worker.postMessage({ type: "load" });
+      // Load the second model in parallel so the next sentence can generate during playback.
+      startSecondary();
     } catch (err) {
       stopReady();
       stopError();
@@ -173,10 +215,11 @@ function onKokoroLoadError(listener: (message: string) => void): () => void {
 }
 
 export function cancelKokoroGeneration(id: number) {
+  const entry = pending.get(id);
   pending.get(id)?.reject(new Error("cancelled"));
   pending.delete(id);
   try {
-    worker?.postMessage({ type: "cancel", id });
+    entry?.worker.postMessage({ type: "cancel", id });
   } catch {
     // ignore
   }
@@ -194,10 +237,12 @@ export async function generateKokoroSpeech(
   await loadKokoro();
   const settings = readKokoroSettings();
   const id = seq++;
+  const slot = pickSlot();
+  slot.busy += 1;
   const wav = await new Promise<ArrayBuffer>((resolve, reject) => {
-    pending.set(id, { resolve, reject });
+    pending.set(id, { resolve, reject, worker: slot.worker });
     try {
-      ensureWorker().postMessage({
+      slot.worker.postMessage({
         type: "generate",
         id,
         text,
@@ -206,6 +251,7 @@ export async function generateKokoroSpeech(
       });
     } catch (err) {
       pending.delete(id);
+      slot.busy = Math.max(0, slot.busy - 1);
       reject(err instanceof Error ? err : new Error("Could not start speech generation."));
     }
   });
