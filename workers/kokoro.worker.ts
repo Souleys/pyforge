@@ -2,8 +2,15 @@
 /// <reference lib="webworker" />
 
 import { KokoroTTS } from "kokoro-js";
+import { env } from "@huggingface/transformers";
 import { encodePcm16Wav, inspectKokoroAudio } from "../lib/kokoro-audio";
 import { KOKORO_MODEL_ID, type KokoroVoiceId } from "../lib/kokoro";
+
+function configureWasmThreads() {
+  if (!self.crossOriginIsolated) return;
+  const cores = navigator.hardwareConcurrency || 2;
+  if (env.backends.onnx.wasm) env.backends.onnx.wasm.numThreads = Math.max(1, Math.min(4, cores));
+}
 
 type LoadMessage = { type: "load" };
 type GenerateMessage = { type: "generate"; id: number; text: string; voice: KokoroVoiceId; speed: number };
@@ -23,6 +30,16 @@ let loadPromise: Promise<KokoroTTS> | null = null;
 const deviceUsed = "wasm" as const;
 const dtypeUsed = "q8" as const;
 let cancelled = new Set<number>();
+let generateChain: Promise<void> = Promise.resolve();
+
+function enqueueGenerate(task: () => Promise<void>): Promise<void> {
+  const run = generateChain.then(task, task);
+  generateChain = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
 
 function postProgress(info: ProgressInfo) {
   const loaded = typeof info.loaded === "number" ? info.loaded : 0;
@@ -51,6 +68,7 @@ async function loadModel(forceReload = false): Promise<KokoroTTS> {
     loadPromise = null;
   }
   loadPromise = (async () => {
+    configureWasmThreads();
     // WASM q8 is the path that transcribed as English on production.
     // WebGPU is skipped: q8 on WebGPU is unsupported by kokoro-js, and
     // Android/Windows WebGPU has produced corrupted Kokoro audio.
@@ -107,28 +125,30 @@ self.onmessage = async (event: MessageEvent<InMessage>) => {
   if (message.type === "generate") {
     const { id, text, voice, speed } = message;
     cancelled.delete(id);
-    try {
-      if (cancelled.has(id)) {
-        self.postMessage({ type: "cancelled", id });
-        return;
+    await enqueueGenerate(async () => {
+      try {
+        if (cancelled.has(id)) {
+          self.postMessage({ type: "cancelled", id });
+          return;
+        }
+        const audio = await synthesize(text, voice, speed);
+        if (cancelled.has(id)) {
+          self.postMessage({ type: "cancelled", id });
+          return;
+        }
+        const wav = encodePcm16Wav(audio.audio, audio.sampling_rate || 24000);
+        self.postMessage(
+          { type: "audio", id, wav, sampleRate: audio.sampling_rate || 24000, device: deviceUsed, dtype: dtypeUsed },
+          [wav]
+        );
+      } catch (err) {
+        if (cancelled.has(id)) {
+          self.postMessage({ type: "cancelled", id });
+          return;
+        }
+        const detail = err instanceof Error ? err.message : "Speech generation failed.";
+        self.postMessage({ type: "error", id, message: detail });
       }
-      const audio = await synthesize(text, voice, speed);
-      if (cancelled.has(id)) {
-        self.postMessage({ type: "cancelled", id });
-        return;
-      }
-      const wav = encodePcm16Wav(audio.audio, audio.sampling_rate || 24000);
-      self.postMessage(
-        { type: "audio", id, wav, sampleRate: audio.sampling_rate || 24000, device: deviceUsed, dtype: dtypeUsed },
-        [wav]
-      );
-    } catch (err) {
-      if (cancelled.has(id)) {
-        self.postMessage({ type: "cancelled", id });
-        return;
-      }
-      const detail = err instanceof Error ? err.message : "Speech generation failed.";
-      self.postMessage({ type: "error", id, message: detail });
-    }
+    });
   }
 };

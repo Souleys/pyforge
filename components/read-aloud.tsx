@@ -5,7 +5,7 @@ import { Loader2, Pause, Play, Square, Volume2 } from "lucide-react";
 import { useApp } from "./app-context";
 import { clampSpeechRate, resolveVoice, speechSupported } from "@/lib/speech";
 import { parseGeminiVoice } from "@/lib/providers";
-import { prefetchTargets, sentenceSpeechItems, speechCacheKey } from "@/lib/speech-queue";
+import { kokoroPlaybackChunks, prefetchTargets, sentenceSpeechItems, speechCacheKey } from "@/lib/speech-queue";
 import type { RaSentence } from "@/lib/readalong";
 import {
   KOKORO_MODEL_DOWNLOAD_MB,
@@ -212,7 +212,7 @@ function showSentence(owner: string, script: RaSentence[], ordinals: number[], i
 export type SpeakOptions = { voiceURI?: string; rate?: number; startSentence?: number; keepSession?: boolean };
 export type PlayResult = { notice?: string };
 
-type SpeechPhase = "preparing" | "speaking" | "paused" | "downloading";
+type SpeechPhase = "preparing" | "speaking" | "paused" | "downloading" | "buffering";
 
 let speakingId: string | null = null;
 let speechPhase: SpeechPhase = "speaking";
@@ -685,7 +685,7 @@ function errorReason(err: unknown): string {
 }
 
 async function playKokoroAloud(id: string, script: RaSentence[], options: SpeakOptions = {}): Promise<PlayResult> {
-  const items = sentenceSpeechItems(script);
+  const items = kokoroPlaybackChunks(script);
   if (items.length === 0) return {};
   stopSpeaking();
   const settings = readKokoroSettings();
@@ -759,21 +759,28 @@ async function playKokoroAloud(id: string, script: RaSentence[], options: SpeakO
     pending.set(index, promise);
     return promise;
   };
+  const prefetchAhead = (index: number) => {
+    for (const target of prefetchTargets(index, items.length, 2)) {
+      void ensure(target).catch(() => {});
+    }
+  };
 
   try {
+    // Start the first clip and the next two before playback so generation stays ahead.
+    void ensure(0).catch(() => {});
+    prefetchAhead(0);
     for (let i = 0; i < items.length; i++) {
       if (session !== speechSession) return {};
+      if (!cache.has(i)) emitSpeech(id, i === 0 ? "preparing" : "buffering");
       const wav = await ensure(i);
       if (session !== speechSession) return {};
-      for (const target of prefetchTargets(i, items.length, 1)) {
-        void ensure(target).catch(() => {});
-      }
+      prefetchAhead(i);
       showSentence(id, script, ordinals, items[i].sentenceIndex);
       const blob = new Blob([wav], { type: "audio/wav" });
       const url = URL.createObjectURL(blob);
       try {
         if (i === 0) await playSentenceAudio(url, 1, session, () => emitSpeech(id, "speaking"));
-        else await playSentenceAudio(url, 1, session);
+        else await playSentenceAudio(url, 1, session, () => emitSpeech(id, "speaking"));
       } finally {
         URL.revokeObjectURL(url);
       }
@@ -921,7 +928,7 @@ export default function ReadAloudButton({
   const load = useKokoroLoadState();
   const kokoroSettings = useKokoroSettings();
   const speaking = activeId === id;
-  const preparing = speaking && (phase === "preparing" || phase === "downloading");
+  const preparing = speaking && (phase === "preparing" || phase === "downloading" || phase === "buffering");
   const paused = speaking && phase === "paused";
   const canKokoro = kokoroSupported() && !kokoroSettings.useDeviceVoice;
   const geminiSelected = parseGeminiVoice(state?.prefs.readAloudVoice) !== null;
@@ -967,13 +974,13 @@ export default function ReadAloudButton({
             <button
               type="button"
               onClick={() => (paused ? resumeSpeaking() : pauseSpeaking())}
-              disabled={preparing && phase === "preparing"}
+              disabled={phase === "preparing" || phase === "downloading"}
               aria-pressed={paused}
               title={paused ? "Resume reading" : "Pause reading"}
               className="btn-soft min-h-11 min-w-11 shrink-0 whitespace-nowrap px-3 text-xs"
             >
               {preparing ? <Loader2 size={16} className="animate-spin" aria-hidden /> : paused ? <Play size={16} aria-hidden /> : <Pause size={16} aria-hidden />}
-              <span>{preparing ? (phase === "downloading" ? "Loading…" : "Preparing…") : paused ? "Resume" : "Pause"}</span>
+              <span>{preparing ? (phase === "downloading" ? "Loading…" : phase === "buffering" ? "Preparing next line…" : "Preparing…") : paused ? "Resume" : "Pause"}</span>
             </button>
             <button
               type="button"
@@ -988,6 +995,11 @@ export default function ReadAloudButton({
           </>
         )}
       </div>
+      {speaking && phase === "buffering" && (
+        <p className="max-w-[16rem] text-right text-[11px] leading-snug text-muted" role="status">
+          Preparing next line…
+        </p>
+      )}
       {speaking && phase === "downloading" && (
         <p className="max-w-[16rem] text-right text-[11px] leading-snug text-muted" role="status">
           {load.firstDownload

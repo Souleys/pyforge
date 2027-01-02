@@ -37,6 +37,18 @@ export function speechCacheKey(voice: string, text: string): string {
   return `${voice}:${hashSpeechText(normalizeSpeechText(text))}`;
 }
 
+export type PlaybackChunk = { sentenceIndex: number; text: string };
+
+/**
+ * Kokoro playback units stay one sentence each. A short first sentence lets
+ * audio start quickly, and the player generates the next sentences while the
+ * current one plays. Merging sentences made each generation slower than the
+ * audio already queued, which opened longer gaps.
+ */
+export function kokoroPlaybackChunks(script: RaSentence[]): PlaybackChunk[] {
+  return sentenceSpeechItems(script);
+}
+
 /** Which sentence indexes to prefetch while `currentIndex` is playing. */
 export function prefetchTargets(currentIndex: number, total: number, ahead = 2): number[] {
   const targets: number[] = [];
